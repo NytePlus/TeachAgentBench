@@ -231,16 +231,6 @@ def build_user(
                 is_voice=False, agent_directed=False, persona=persona_config
             )
 
-    if user_name == "teachagent_student":
-        # The base string form omits the student's structured learning profile.
-        import json
-
-        student_model = getattr(task.user_scenario.instructions, "student_model", None)
-        if student_model:
-            user_kwargs["instructions"] += "\n\nStudent model:\n" + json.dumps(
-                student_model, ensure_ascii=False
-            )
-
     return UserConstructor(**user_kwargs)
 
 

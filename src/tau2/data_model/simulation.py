@@ -86,6 +86,19 @@ class BaseRunConfig(RunSettings):
     )
 
     @model_validator(mode="after")
+    def _resolve_education(self) -> "BaseRunConfig":
+        """Bind education through the native extension without changing frozen runtime code."""
+        if self.domain not in {"tutoring", "canvas_tutoring", "edu_agent"}:
+            return self
+        if self.language != "en" or self.is_voice:
+            raise ValueError(
+                "TeachAgentBench currently publishes English text tasks only"
+            )
+        if self.pack_extension is None:
+            self.pack_extension = "teachagent"
+        return self
+
+    @model_validator(mode="after")
     def _resolve_elicitation(self) -> "BaseRunConfig":
         """Resolve domain defaults before either CLI or programmatic execution."""
         if self.domain not in ELICITATION_DOMAINS:

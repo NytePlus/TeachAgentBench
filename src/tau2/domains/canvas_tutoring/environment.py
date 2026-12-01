@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from tau2.data_model.tasks import Task
+from tau2.data_model.tasks import StructuredUserInstructions, Task
 from tau2.domains.canvas_tutoring.data_model import CanvasDB
 from tau2.domains.canvas_tutoring.tools import CanvasTools
 from tau2.domains.edu_agent.data_model import EduAgentDB
@@ -28,7 +28,13 @@ def get_environment(
 
 def get_tasks(task_split_name: Optional[str] = None) -> list[Task]:
     """Load teaching-workflow tasks from the dataset repository."""
-    return load_tasks("stage2_teaching_workflows", task_split_name=task_split_name)
+    tasks = load_tasks("stage2_teaching_workflows", task_split_name=task_split_name)
+    # Adapt the scenario domain to this registered compatibility task set.
+    # Loaded objects are fresh; the published task files remain unchanged.
+    for task in tasks:
+        if isinstance(task.user_scenario.instructions, StructuredUserInstructions):
+            task.user_scenario.instructions.domain = "canvas_tutoring"
+    return tasks
 
 
 def get_tasks_split() -> dict[str, list[str]]:

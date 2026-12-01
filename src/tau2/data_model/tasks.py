@@ -55,6 +55,11 @@ class StructuredUserInstructions(BaseModel):
         lines.append(
             f"Task instructions:\n{textwrap.indent(self.task_instructions, tab)}"
         )
+        if self.student_model is not None:
+            lines.append("Student model:")
+            lines.append(
+                textwrap.indent(json.dumps(self.student_model, ensure_ascii=False), tab)
+            )
         return "\n".join(lines)
 
 

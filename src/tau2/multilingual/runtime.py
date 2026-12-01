@@ -358,12 +358,6 @@ def load_language(
     canonical_tasks: bool = False,
 ) -> LoadedLanguage:
     """Validate every task/metadata mapping and persona before any provider work."""
-    education_domain = domain in {"tutoring", "canvas_tutoring", "edu_agent"}
-    if education_domain and (language != "en" or mode != "text"):
-        raise ValueError(
-            "TeachAgentBench currently publishes English text tasks only; "
-            "use language='en' and text mode."
-        )
     selection = selection or TaskSelection()
     pack, pack_bytes = _pack_header(language)
     root = language_root() / language
@@ -390,17 +384,6 @@ def load_language(
         )
         pack_sha256 = hashlib.sha256(pack_bytes + extension_bytes).hexdigest()
     binding = pack.binding(domain)
-    if education_domain:
-        from tau2.domains.edu_agent.dataset import load_manifest
-
-        # The task's student/teacher persona owns educational role-play. The
-        # generic English fallback would inject a random customer-service
-        # persona and conflict with the dataset's learning profile.
-        binding = DomainBinding(
-            revision="teachagent-text-v1:" + load_manifest()["dataset_version"],
-            source=TaskSource.REGISTRY,
-            caller=CallerSource.DOMAIN,
-        )
     if canonical_tasks and (
         language != "en"
         or domain not in {"airline", "retail", "telecom"}
@@ -476,12 +459,7 @@ def load_language(
         raw = None
     for task in tasks:
         declared_domain = getattr(task.user_scenario.instructions, "domain", None)
-        is_canvas_alias = domain == "canvas_tutoring" and declared_domain == "edu_agent"
-        if (
-            declared_domain is not None
-            and declared_domain != domain
-            and not is_canvas_alias
-        ):
+        if declared_domain is not None and declared_domain != domain:
             raise ValueError("task scenario domain disagrees with language binding")
     ids = [task.id for task in tasks]
     if not ids or len(set(ids)) != len(ids):

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "teachagent",
+  "language": "en",
+  "base_pack_sha256": "6453ef2c2f06ca34fb0a4f90841780913a2f7af28b680a08be402190876e6435",
+  "revision": "teachagent-text-v1",
+  "domains": {
+    "tutoring": {
+      "revision": "teachagent-text-v1:0.1.0",
+      "source": "registry",
+      "caller": "domain"
+    },
+    "canvas_tutoring": {
+      "revision": "teachagent-text-v1:0.1.0",
+      "source": "registry",
+      "caller": "domain"
+    },
+    "edu_agent": {
+      "revision": "teachagent-text-v1:0.1.0",
+      "source": "registry",
+      "caller": "domain"
+    }
+  }
+}

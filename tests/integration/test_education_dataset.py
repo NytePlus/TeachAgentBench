@@ -57,3 +57,11 @@ def test_combined_tools_share_updated_state_and_fresh_runs_are_isolated():
     environment.tools.update_db(updated)
     assert environment.tools.db.students[student_id].name == "Updated learner"
     assert fresh.tools.db.students[student_id].name != "Updated learner"
+
+
+def test_existing_entity_benchmark_source_pins_remain_valid():
+    from tau2.runner.presets import binding_revision, load_cell_language, load_frame
+
+    for cell in load_frame("entity").cells:
+        loaded = load_cell_language(cell.language, cell.domain, "voice")
+        assert binding_revision(loaded) == cell.binding_revision

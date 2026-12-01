@@ -224,7 +224,7 @@ def test_tutoring_feature_helpers_are_bound():
         ("tutoring", "stage0_situated_tutoring"),
         ("edu_agent", "stage1_pedagogical_judgment"),
         ("edu_agent", "stage2_teaching_workflows"),
-        ("canvas_tutoring", "stage2_teaching_workflows"),
+        ("canvas_tutoring", "canvas_tutoring"),
     ],
 )
 def test_education_runs_bind_dataset_personas_without_customer_overrides(
@@ -234,7 +234,11 @@ def test_education_runs_bind_dataset_personas_without_customer_overrides(
     from tau2.multilingual.runtime import load_language, resolve_task
 
     loaded = load_language(
-        "en", domain, mode="text", selection=TaskSelection(task_set_name=taskset)
+        "en",
+        domain,
+        mode="text",
+        pack_extension="teachagent",
+        selection=TaskSelection(task_set_name=taskset),
     )
     context = resolve_task(loaded, loaded.tasks[0], seed=1)
     assert context.persona is None
@@ -244,10 +248,12 @@ def test_education_runs_bind_dataset_personas_without_customer_overrides(
 
 @pytest.mark.parametrize("language,mode", [("zh", "text"), ("en", "voice")])
 def test_unpublished_education_modes_fail_before_provider_setup(language, mode):
-    from tau2.multilingual.runtime import load_language
+    from tau2.data_model.simulation import TextRunConfig, VoiceRunConfig
 
+    config_type = TextRunConfig if mode == "text" else VoiceRunConfig
     with pytest.raises(ValueError, match="English text tasks only"):
-        load_language(language, "tutoring", mode=mode)
+        kwargs = {"audio_native_config": {}} if mode == "voice" else {}
+        config_type(language=language, domain="tutoring", **kwargs)
 
 
 def test_optional_metadata_does_not_change_upstream_task_fingerprints():

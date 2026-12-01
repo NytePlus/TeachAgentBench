@@ -7,7 +7,7 @@
 - Published dataset: `NytePlus/TeachAgentBench` at `004a1d42f58636e7ebe2ab2b1ec41a9eb1d9eb33`.
 - Canvas fork with seed/export extension: `5355cf4c7fd5301d2b1d21e0488568e6d2c20ef4`.
 
-Both GitHub repositories were verified as direct forks of the specified upstream repositories. Both submodule commits are published and pinned by the parent gitlinks. The Hugging Face checkout is clean.
+Both GitHub repositories were verified as direct forks of the specified upstream repositories. Both submodule commits are published and pinned by the parent gitlinks. The Hugging Face checkout is clean. The standalone download script was also verified in Docker against the public pinned HF commit, without reusing the local dataset directory.
 
 ## Completed checks
 
@@ -19,12 +19,13 @@ Docker Compose runner build succeeded with the `education` and `dev` extras and 
 docker compose run --rm runner pytest \
   tests/integration tests/system tests/test_environment.py \
   tests/test_tasks.py tests/test_user.py tests/test_domains/test_mock \
+  tests/test_benchmark/test_banking_entity.py \
   -q --junitxml=data/simulations/teachagent-tests.xml
 ```
 
-Result: **55 passed, 1 skipped**. The skip is inherited from upstream test conditions. Two upstream environment warnings remain (`audioop` deprecation and an unused pytest-asyncio config setting). The JUnit artifact is a local run output, not benchmark data.
+Result: **65 passed, 1 skipped**. The skip is inherited from upstream test conditions. Two upstream environment warnings remain (`audioop` deprecation and an unused pytest-asyncio config setting). The JUnit artifact is a local run output, not benchmark data.
 
-`python scripts/run_benchmark.py --validate-only` succeeded inside Docker: stage counts **100 / 117 / 137**, total **354**, and education plus upstream domain registration present. `tau2 check-data` also passed. An additional compatibility comparison confirmed unchanged serialized payloads for 4,764 upstream tasks when educational metadata is absent.
+`python scripts/run_benchmark.py --validate-only` succeeded inside Docker: stage counts **100 / 117 / 137**, total **354**, and education plus upstream domain registration present. `tau2 check-data` also passed. An additional compatibility comparison confirmed unchanged serialized payloads for 4,764 upstream tasks when educational metadata is absent. All frozen entity language bindings are covered by a regression test; the upstream runner builder and multilingual runtime files are byte-identical to upstream, with educational caller settings supplied through the native pack extension.
 
 Native `run_domain()` was exercised with scripted transport responses and saved results; this validates runtime wiring, not model quality. State isolation and real DOCX creation/readback were also checked without external model calls.
 
