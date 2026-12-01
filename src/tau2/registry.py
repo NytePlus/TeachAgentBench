@@ -352,6 +352,35 @@ try:
     registry.register_domain(knowledge_domain_get_environment, "banking_knowledge")
     registry.register_tasks(knowledge_domain_get_tasks, "banking_knowledge")
 
+    # TeachAgentBench additions: imports remain in the tau2 namespace.
+    from tau2.domains.canvas_tutoring import environment as canvas_tutoring_domain
+    from tau2.domains.edu_agent import environment as edu_agent_domain
+    from tau2.domains.edu_agent.dataset import load_tasks as load_education_tasks
+    from tau2.domains.tutoring import environment as tutoring_domain
+    from tau2.user.teachagent_student import TeachAgentStudent
+
+    registry.register_user(TeachAgentStudent, "teachagent_student")
+    for domain_name, module in (
+        ("tutoring", tutoring_domain),
+        ("canvas_tutoring", canvas_tutoring_domain),
+        ("edu_agent", edu_agent_domain),
+    ):
+        registry.register_domain(module.get_environment, domain_name)
+        registry.register_tasks(
+            module.get_tasks, domain_name, get_task_splits=module.get_tasks_split
+        )
+    for stage_name in (
+        "stage0_situated_tutoring",
+        "stage1_pedagogical_judgment",
+        "stage2_teaching_workflows",
+    ):
+        registry.register_tasks(
+            lambda task_split_name=None, stage=stage_name: load_education_tasks(
+                stage, task_split_name
+            ),
+            stage_name,
+        )
+
     registry.register_domain(intake_get_environment, "intake")
     registry.register_tasks(
         intake_get_tasks,

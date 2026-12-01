@@ -1,0 +1,6 @@
+[submodule "vendor/canvas-lms"]
+	path = vendor/canvas-lms
+	url = https://github.com/NytePlus/canvas-fork.git
+[submodule "data/tau2/domains/edu_agent"]
+	path = data/tau2/domains/edu_agent
+	url = https://huggingface.co/datasets/NytePlus/TeachAgentBench

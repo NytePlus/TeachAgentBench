@@ -1,0 +1,29 @@
+name: Education benchmark
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  offline-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned dataset and Canvas configuration
+        run: git submodule update --init --depth 1
+      - name: Build runner
+        run: docker compose build runner
+      - name: Check code
+        run: docker compose run --rm -e UV_NO_SYNC=1 runner make check-all
+      - name: Validate all published tasks
+        run: docker compose run --rm runner python scripts/run_benchmark.py --validate-only
+      - name: Run integration and CLI system tests
+        run: docker compose run --rm runner pytest tests/integration tests/system -q --junitxml=data/simulations/teachagent-tests.xml
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: teachagent-test-results
+          path: data/simulations/teachagent-tests.xml
+          if-no-files-found: ignore

@@ -18,6 +18,7 @@ from tau2.evaluator.evaluator_nl_assertions import (
     FullDuplexNLAssertionsEvaluator,
     NLAssertionsEvaluator,
 )
+from tau2.evaluator.teacharena_adapter import EDUCATION_DOMAINS, evaluate_teacharena
 from tau2.orchestrator.modes import CommunicationMode
 from tau2.registry import registry
 
@@ -120,6 +121,19 @@ def evaluate_simulation(
     Returns:
         RewardInfo with the evaluation results.
     """
+    if domain in EDUCATION_DOMAINS:
+        return evaluate_teacharena(
+            simulation=simulation,
+            task=task,
+            evaluation_type=evaluation_type,
+            solo_mode=solo_mode,
+            domain=domain,
+            mode=mode,
+            env_kwargs=env_kwargs,
+            strict_replay=strict_replay,
+            communicate_scoring=communicate_scoring,
+            customer_language=customer_language,
+        )
     if simulation.termination_reason not in {
         TerminationReason.AGENT_STOP,
         TerminationReason.USER_STOP,

@@ -30,6 +30,18 @@ class StructuredUserInstructions(BaseModel):
         Field(description="Unknown information about the user.", default=None),
     ]
     task_instructions: Annotated[str, Field(description="Instructions for the User.")]
+    # Omit absent education metadata when serializing so upstream task/scenario
+    # fingerprints remain byte-for-byte compatible with their published pins.
+    student_model: Optional[dict] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="TeachArena student persona, traits and knowledge profile.",
+    )
+    post_quiz: Optional[dict] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Situated tutoring post-session concept check.",
+    )
 
     def __str__(self) -> str:
         lines = []
@@ -265,6 +277,18 @@ class RewardType(str, Enum):
     NL_ASSERTION = "NL_ASSERTION"
     ACTION = "ACTION"
     COMMUNICATE = "COMMUNICATE"
+    # TeachArena components; upstream domains retain their existing reward basis.
+    TUTORING_NL_ASSERTIONS = "TUTORING_NL_ASSERTIONS"
+    TRAJECTORY_METRICS = "TRAJECTORY_METRICS"
+    TURN_DENSE = "TURN_DENSE"
+    STUDENT_OUTCOME = "STUDENT_OUTCOME"
+    WEAK_MODEL_OUTCOME = "WEAK_MODEL_OUTCOME"
+    CONTENT_QUALITY = "CONTENT_QUALITY"
+    PROCESS = "PROCESS"
+    RESPONSE_CHECK = "RESPONSE_CHECK"
+    GOAL_STATE = "GOAL_STATE"
+    INSIGHT_ACCURACY = "INSIGHT_ACCURACY"
+    VISIBLE_TOOL_API_LEAK = "VISIBLE_TOOL_API_LEAK"
 
 
 class TaskIssueStatus(str, Enum):
@@ -373,6 +397,39 @@ class EvaluationCriteria(BaseModel):
     — not a per-call requirement on the agent unless `RewardType.ACTION`
     is in `reward_basis`. See `docs/evaluation.md`.
     """
+
+    process_constraints: Optional[list[dict]] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Required ordering and evidence for teaching workflows.",
+    )
+    expected_goal_state: Optional[dict] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Expected teaching environment state.",
+    )
+    response_checks: Optional[list[dict]] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Deterministic pedagogical response checks.",
+    )
+    artifact_type: Optional[str] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Artifact kind for the content-quality rubric.",
+    )
+    task_specific_assertion_weight: Optional[float] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        ge=0,
+        le=1,
+        description="Weight of task-specific assertions in the tutoring NL component.",
+    )
+    gold_trajectory: Optional[list] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Optional reference teaching trajectory.",
+    )
 
     actions: Annotated[
         Optional[list[Action]],
@@ -563,6 +620,16 @@ class Task(BaseModel):
     """
 
     id: str = Field(description="The unique identifier for the task.")
+    task_type: Optional[str] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="TeachArena task family for educational scoring.",
+    )
+    discipline: Optional[str] = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Academic discipline of a situated tutoring task.",
+    )
     description: Annotated[
         Optional[Description],
         Field(

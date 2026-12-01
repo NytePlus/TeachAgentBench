@@ -1,0 +1,114 @@
+{
+  "schema_version": "1.0",
+  "interface": "CLI",
+  "framework": "pytest",
+  "tests": [
+    {
+      "id": "ST-001",
+      "title": "Validate published dataset",
+      "user_goal": "Validate published dataset",
+      "routes": [
+        "scripts/run_benchmark.py"
+      ],
+      "condition_ids": [
+        "C-DATA-001"
+      ],
+      "test": "tests/system/test_teachagent_cli.py::test_st001_validate_published_dataset_without_api_keys",
+      "mock_boundaries": [],
+      "api_support_roles": [],
+      "recordings": [],
+      "evidence": [
+        "data/simulations/teachagent-tests.xml"
+      ],
+      "related_tests": [
+        "tests/integration/test_education_dataset.py",
+        "tests/integration/test_teacharena_evaluator.py"
+      ]
+    },
+    {
+      "id": "ST-002",
+      "title": "Recover missing dataset",
+      "user_goal": "Recover missing dataset",
+      "routes": [
+        "scripts/run_benchmark.py"
+      ],
+      "condition_ids": [
+        "C-DATA-001"
+      ],
+      "test": "tests/system/test_teachagent_cli.py::test_st002_missing_dataset_reports_recovery",
+      "mock_boundaries": [],
+      "api_support_roles": [],
+      "recordings": [],
+      "evidence": [
+        "data/simulations/teachagent-tests.xml"
+      ],
+      "related_tests": [
+        "tests/integration/test_education_dataset.py",
+        "tests/integration/test_teacharena_evaluator.py"
+      ]
+    },
+    {
+      "id": "ST-003",
+      "title": "Reject invalid CLI selection",
+      "user_goal": "Reject invalid CLI selection",
+      "routes": [
+        "scripts/run_benchmark.py"
+      ],
+      "condition_ids": [
+        "C-DATA-002"
+      ],
+      "test": "tests/system/test_teachagent_cli.py::test_st003_invalid_selection_fails_before_models",
+      "mock_boundaries": [],
+      "api_support_roles": [],
+      "recordings": [],
+      "evidence": [
+        "data/simulations/teachagent-tests.xml"
+      ],
+      "related_tests": [
+        "tests/integration/test_education_dataset.py",
+        "tests/integration/test_teacharena_evaluator.py"
+      ]
+    },
+    {
+      "id": "ST-004",
+      "title": "Reject incomplete student outcome protocol",
+      "user_goal": "Do not publish partial Stage 0 scores as full scores",
+      "routes": [
+        "scripts/run_benchmark.py"
+      ],
+      "condition_ids": [
+        "C-SCORE-003"
+      ],
+      "test": "tests/system/test_teachagent_cli.py::test_st004_incomplete_student_outcome_protocol_rejected_before_models",
+      "mock_boundaries": [],
+      "api_support_roles": [],
+      "recordings": [],
+      "evidence": [
+        "data/simulations/teachagent-tests.xml"
+      ]
+    }
+  ],
+  "known_gaps": [
+    {
+      "id": "GAP-LIVE",
+      "condition_ids": [
+        "C-CANVAS-001"
+      ],
+      "reason": "Full live Canvas bootstrap/seed/export validation depends on image build and service readiness; not replaced with a mocked passing test."
+    },
+    {
+      "id": "GAP-MODELS",
+      "condition_ids": [
+        "C-RUN-001"
+      ],
+      "reason": "No paid model evaluation launched."
+    },
+    {
+      "id": "GAP-STUDENT-PROTOCOL",
+      "condition_ids": [
+        "C-SCORE-003"
+      ],
+      "reason": "Qwen-Max dialogue supports persona conditioning; student-state updates and post-quiz outcome protocol remain to be ported."
+    }
+  ]
+}

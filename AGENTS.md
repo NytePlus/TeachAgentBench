@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## TeachAgentBench fork
+
+Keep the `tau2` package/import name and upstream domains. Use Docker Compose for project and service validation on this Mac. Reuse the root Compose file; educational dependencies are in the `education` extra. Dataset and Canvas content belong to their own pinned submodules. Never store credentials in Git. See `docs/teachagentbench.md` for the migration boundaries.
+
 > Instructions for AI coding agents working on the τ-bench codebase.
 
 ## Project Overview

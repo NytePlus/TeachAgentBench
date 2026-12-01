@@ -1078,6 +1078,7 @@ class TerminationReason(str, Enum):
     INFRASTRUCTURE_ERROR = "infrastructure_error"  # Task failed due to infrastructure (e.g., API disconnect)
     CONTEXT_WINDOW_EXCEEDED = "context_window_exceeded"
     UNEXPECTED_ERROR = "unexpected_error"
+    PROVIDER_EMPTY_RESPONSE = "provider_empty_response"
 
 
 class SimulationRun(BaseModel):
@@ -1489,7 +1490,12 @@ class Results(BaseModel):
         eval_metrics = (
             task.evaluation_criteria.info()
             if task.evaluation_criteria is not None
-            else {}
+            else {
+                "num_agent_actions": 0,
+                "num_user_actions": 0,
+                "num_env_assertions": 0,
+                "num_nl_assertions": 0,
+            }
         )
         num_actions = (
             eval_metrics["num_agent_actions"] + eval_metrics["num_user_actions"]

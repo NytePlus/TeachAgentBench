@@ -1,0 +1,3 @@
+development:
+  domain: <%= ENV.fetch("CANVAS_PUBLIC_HOST", "localhost:10001") %>
+  ssl: false
