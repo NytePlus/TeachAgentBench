@@ -17,6 +17,10 @@ from tau2.data_construction import (
 )
 from tau2.data_construction.models import StudentAnswer
 from tau2.data_construction.questions import CanvasQuestionBank, LocalQuestionBank
+from tau2.data_construction.zpd import (
+    ZPD_KNOWLEDGE_LEVELS,
+    describe_knowledge_scores,
+)
 
 
 def test_ability_contract():
@@ -70,6 +74,15 @@ def test_student_query_request_contract(update):
         StudentQueryRequest.model_validate(payload)
 
 
+def test_zpd_knowledge_levels_are_distinct_and_bilingual():
+    assert set(ZPD_KNOWLEDGE_LEVELS) == {1, 2, 3, 4, 5}
+    assert len({item["zh"] for item in ZPD_KNOWLEDGE_LEVELS.values()}) == 5
+    assert all(item["en"] for item in ZPD_KNOWLEDGE_LEVELS.values())
+    profile = describe_knowledge_scores({"集合划分": 1}, "zh")
+    assert profile[0]["score"] == 1
+    assert "即使给予明确示例" in profile[0]["zpd_description"]
+
+
 def test_student_query_generation_uses_complete_profile():
     payloads = []
 
@@ -104,6 +117,7 @@ def test_student_query_generation_uses_complete_profile():
 
     assert result["query"].startswith("老师，我会列关系矩阵")
     assert result["request"] == request.model_dump()
+    assert result["knowledge_profile"][0]["score"] == 2
     assert [item["id"] for item in result["ability_profile"]] == ["A1", "A7"]
     assert len(result["api_calls"]) == 1
     assert len(payloads) == 1
@@ -115,9 +129,13 @@ def test_student_query_generation_uses_complete_profile():
     assert "Domain: tutoring" in scenario
     assert "Trait category: anxious_achiever" in scenario
     assert "Known info:\n        No strongly mastered" in scenario
-    assert "Unknown info:\n        等价关系: 2/5\n        集合划分: 1/5" in scenario
+    assert "Unknown info:\n        等价关系:" in scenario
+    assert "处于最近发展区下沿" in scenario
+    assert "即使给予明确示例" in scenario
     assert f"Task instructions:\n        {request.task}" in scenario
-    assert "Knowledge scores:\n            等价关系: 2/5" in scenario
+    assert "Knowledge profile (ZPD-grounded):" in scenario
+    assert "等价关系: 2/5" not in scenario
+    assert "集合划分: 1/5" not in scenario
     assert "A7 分类讨论与完备拆解: 1/5" in scenario
     assert "Description:" in scenario
     with pytest.raises(json.JSONDecodeError):
