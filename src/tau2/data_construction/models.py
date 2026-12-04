@@ -82,13 +82,22 @@ class StudentQueryRequest(BaseModel):
                 raise ValueError(f"Score must be a JSON integer: {key}")
         return value
 
-    @field_validator("knowledge_scores", "ability_scores")
+    @field_validator("knowledge_scores")
     @classmethod
-    def validate_score_ranges(cls, value: dict[str, int]) -> dict[str, int]:
-        """Require scores on the shared five-point ordinal scale."""
+    def validate_knowledge_score_ranges(cls, value: dict[str, int]) -> dict[str, int]:
+        """Require the three theoretical ZPD ranges."""
+        for key, score in value.items():
+            if not 1 <= score <= 3:
+                raise ValueError(f"Knowledge score must be from 1 to 3: {key}")
+        return value
+
+    @field_validator("ability_scores")
+    @classmethod
+    def validate_ability_score_ranges(cls, value: dict[str, int]) -> dict[str, int]:
+        """Retain the five-point ability scale."""
         for key, score in value.items():
             if not 1 <= score <= 5:
-                raise ValueError(f"Score must be an integer from 1 to 5: {key}")
+                raise ValueError(f"Ability score must be from 1 to 5: {key}")
         return value
 
     @field_validator("trait_category", "task")

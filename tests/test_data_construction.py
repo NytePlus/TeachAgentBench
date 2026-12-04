@@ -54,6 +54,7 @@ def test_data_construction_default_model():
         {"knowledge_scores": {}},
         {"ability_scores": {}},
         {"knowledge_scores": {"集合": 0}},
+        {"knowledge_scores": {"集合": 4}},
         {"ability_scores": {"A7": 6}},
         {"ability_scores": {"A7": 2.5}},
         {"ability_scores": {"A7": "2"}},
@@ -75,12 +76,14 @@ def test_student_query_request_contract(update):
 
 
 def test_zpd_knowledge_levels_are_distinct_and_bilingual():
-    assert set(ZPD_KNOWLEDGE_LEVELS) == {1, 2, 3, 4, 5}
-    assert len({item["zh"] for item in ZPD_KNOWLEDGE_LEVELS.values()}) == 5
+    assert set(ZPD_KNOWLEDGE_LEVELS) == {1, 2, 3}
+    assert len({item["zh"] for item in ZPD_KNOWLEDGE_LEVELS.values()}) == 3
     assert all(item["en"] for item in ZPD_KNOWLEDGE_LEVELS.values())
     profile = describe_knowledge_scores({"集合划分": 1}, "zh")
     assert profile[0]["score"] == 1
-    assert "即使给予明确示例" in profile[0]["zpd_description"]
+    assert "超出当前发展能力范围" in profile[0]["zpd_description"]
+    assert "处于最近发展区" in ZPD_KNOWLEDGE_LEVELS[2]["zh"]
+    assert "实际发展水平" in ZPD_KNOWLEDGE_LEVELS[3]["zh"]
 
 
 def test_student_query_generation_uses_complete_profile():
@@ -128,10 +131,10 @@ def test_student_query_generation_uses_complete_profile():
     assert scenario.endswith("</scenario>")
     assert "Domain: tutoring" in scenario
     assert "Trait category: anxious_achiever" in scenario
-    assert "Known info:\n        No strongly mastered" in scenario
-    assert "Unknown info:\n        等价关系:" in scenario
-    assert "处于最近发展区下沿" in scenario
-    assert "即使给予明确示例" in scenario
+    assert "Known info:\n        No independently mastered" in scenario
+    assert "Unknown info:\n        集合划分:" in scenario
+    assert "处于最近发展区" in scenario
+    assert "超出当前发展能力范围" in scenario
     assert f"Task instructions:\n        {request.task}" in scenario
     assert "Knowledge profile (ZPD-grounded):" in scenario
     assert "等价关系: 2/5" not in scenario
