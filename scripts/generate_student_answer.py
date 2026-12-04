@@ -5,11 +5,11 @@ import os
 from pathlib import Path
 
 from tau2.data_construction import (
+    DeepSeekClient,
     SolveRequest,
     StudentAnswerGenerator,
     load_ability_catalog,
 )
-from tau2.data_construction.generator import DeepSeekClient
 from tau2.data_construction.questions import CanvasQuestionBank, LocalQuestionBank
 from tau2.data_construction.transcripts import save_generation
 
