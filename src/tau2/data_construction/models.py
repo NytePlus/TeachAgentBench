@@ -63,8 +63,8 @@ class StudentQueryRequest(BaseModel):
     """Profile and task used to synthesize one student's concrete query."""
 
     model_config = ConfigDict(extra="forbid")
-    knowledge_scores: dict[str, float] = Field(min_length=1)
-    ability_scores: dict[str, float] = Field(min_length=1)
+    knowledge_scores: dict[str, int] = Field(min_length=1)
+    ability_scores: dict[str, int] = Field(min_length=1)
     trait_category: str = Field(min_length=1)
     task: str = Field(min_length=1)
     language: Literal["zh", "en"] = "zh"
@@ -78,17 +78,17 @@ class StudentQueryRequest(BaseModel):
         for key, score in value.items():
             if not isinstance(key, str) or not key.strip():
                 raise ValueError("Score keys must be nonempty strings")
-            if isinstance(score, bool) or not isinstance(score, (int, float)):
-                raise ValueError(f"Score must be a JSON number: {key}")
+            if type(score) is not int:
+                raise ValueError(f"Score must be a JSON integer: {key}")
         return value
 
     @field_validator("knowledge_scores", "ability_scores")
     @classmethod
-    def validate_score_ranges(cls, value: dict[str, float]) -> dict[str, float]:
-        """Require finite normalized scores without inventing a hidden scale."""
+    def validate_score_ranges(cls, value: dict[str, int]) -> dict[str, int]:
+        """Require scores on the shared five-point ordinal scale."""
         for key, score in value.items():
-            if not 0 <= score <= 1:
-                raise ValueError(f"Score must be between 0 and 1: {key}")
+            if not 1 <= score <= 5:
+                raise ValueError(f"Score must be an integer from 1 to 5: {key}")
         return value
 
     @field_validator("trait_category", "task")
