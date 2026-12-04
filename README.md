@@ -34,7 +34,7 @@ docker compose run --rm runner python scripts/run_benchmark.py --stage 1 --num-t
 docker compose run --rm runner python scripts/run_benchmark.py --stage 2 --num-tasks 1
 
 # 集成与命令行系统测试
-docker compose run --rm runner pytest tests/integration tests/system -q
+docker compose run --rm runner pytest tests/test_integration tests/test_system -q
 ```
 
 Stage 0 的完整评分仍待迁移学生状态更新和课后测验协议；缺少协议时会在模型调用前报错。Stage 0 默认使用 `teachagent_student`（`dashscope/qwen-max`）学生模拟器；Stage 1/2 使用标准用户模拟器。可用 `--agent-llm`、`--user-llm` 覆盖模型。评测按单并发运行，结果保留在 `data/simulations/teachagentbench/`。

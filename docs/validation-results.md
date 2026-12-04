@@ -17,7 +17,7 @@ Docker Compose runner build succeeded with the `education` and `dev` extras and 
 
 ```bash
 docker compose run --rm runner pytest \
-  tests/integration tests/system tests/test_environment.py \
+  tests/test_integration tests/test_system tests/test_environment.py \
   tests/test_tasks.py tests/test_user.py tests/test_domains/test_mock \
   tests/test_benchmark/test_banking_entity.py \
   -q --junitxml=data/simulations/teachagent-tests.xml
