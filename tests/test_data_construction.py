@@ -109,15 +109,19 @@ def test_student_query_generation_uses_complete_profile():
     assert len(payloads) == 1
     assert "response_format" not in payloads[0]
     messages = payloads[0]["messages"]
-    prompt_payload = json.loads(messages[1]["content"])
-    assert prompt_payload["knowledge_scores"] == {
-        "等价关系": 2,
-        "集合划分": 1,
-    }
-    assert prompt_payload["trait_category"] == "anxious_achiever"
-    assert prompt_payload["task"] == request.task
-    assert prompt_payload["ability_scores"][1]["id"] == "A7"
-    assert prompt_payload["ability_scores"][1]["score"] == 1
+    scenario = messages[1]["content"]
+    assert scenario.startswith("<scenario>\nPersona:")
+    assert scenario.endswith("</scenario>")
+    assert "Domain: tutoring" in scenario
+    assert "Trait category: anxious_achiever" in scenario
+    assert "Known info:\n        No strongly mastered" in scenario
+    assert "Unknown info:\n        等价关系: 2/5\n        集合划分: 1/5" in scenario
+    assert f"Task instructions:\n        {request.task}" in scenario
+    assert "Knowledge scores:\n            等价关系: 2/5" in scenario
+    assert "A7 分类讨论与完备拆解: 1/5" in scenario
+    assert "Description:" in scenario
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(scenario)
 
 
 def test_student_query_rejects_unknown_ability_before_api_call():
