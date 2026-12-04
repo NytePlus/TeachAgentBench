@@ -4,11 +4,18 @@ import os
 
 import httpx
 
+DEFAULT_DATA_CONSTRUCTION_MODEL = "deepseek-v4-pro"
+
 
 class DeepSeekClient:
     """Small text/JSON client with credential-free request and response audit."""
 
-    def __init__(self, api_key=None, model="deepseek-flash", client=None):
+    def __init__(
+        self,
+        api_key=None,
+        model=DEFAULT_DATA_CONSTRUCTION_MODEL,
+        client=None,
+    ):
         self.api_key = api_key or os.environ.get("DEEPSEEK_API_KEY")
         if not self.api_key:
             raise ValueError("Set DEEPSEEK_API_KEY")

@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from tau2.data_construction import (
+    DEFAULT_DATA_CONSTRUCTION_MODEL,
     DeepSeekClient,
     SolveRequest,
     StudentAnswerGenerator,
@@ -35,6 +36,12 @@ def test_ability_contract():
             knowledge_known=True,
             abilities={"A7": False},
         )
+
+
+def test_data_construction_default_model():
+    client = DeepSeekClient("test")
+    assert DEFAULT_DATA_CONSTRUCTION_MODEL == "deepseek-v4-pro"
+    assert client.model == DEFAULT_DATA_CONSTRUCTION_MODEL
 
 
 @pytest.mark.parametrize(

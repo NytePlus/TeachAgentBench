@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from tau2.data_construction import (
+    DEFAULT_DATA_CONSTRUCTION_MODEL,
     DeepSeekClient,
     SolveRequest,
     StudentAnswerGenerator,
@@ -42,7 +43,7 @@ def main():
         help="Use live Canvas Classic Quizzes; requires CANVAS_API_TOKEN and course/quiz IDs",
     )
     parser.add_argument("--abilities", type=Path)
-    parser.add_argument("--model", default="deepseek-flash")
+    parser.add_argument("--model", default=DEFAULT_DATA_CONSTRUCTION_MODEL)
     args = parser.parse_args()
     if args.output.suffix == ".txt":
         parser.error("--output must name a JSON file, not a TXT file")
