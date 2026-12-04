@@ -45,7 +45,7 @@ Stage 0 的完整评分仍待迁移学生状态更新和课后测验协议；缺
 
 - `src/tau2/`：上游包，以及 `tutoring`、`canvas_tutoring`、`edu_agent` 扩展。
 - `data/tau2/domains/edu_agent/`：Hugging Face 数据集 submodule。
-- `vendor/canvas-lms/`：`NytePlus/canvas-fork` submodule。
+- `vendor/canvas-lms/`：官方 `instructure/canvas-lms` submodule；seed/export 适配位于 `vendor/canvas_docker/`。
 - `docker-compose.yml`：runner、Canvas、jobs、PostgreSQL、Redis 编排。
 - [迁移与兼容性说明](docs/teachagentbench.md)
 - [测试条件覆盖与证据](docs/teachagentbench-testing.md)
