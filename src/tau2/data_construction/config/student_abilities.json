@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0",
+  "source": "User-provided taxonomy; bibliographic labels retained as supplied, not independently verified.",
+  "abilities": [
+    {
+      "id": "A1",
+      "domain_id": "I",
+      "domain_name": "结构抽象",
+      "name_zh": "表征转换与数形结合",
+      "name_en": "Representation Shifting / Algebraic–Geometric Duality",
+      "description": "在文字、代数式、函数图像、几何图形、向量与坐标系间自由互译，如将代数最值转化为斜率或距离。",
+      "reference_labels": [
+        "KOM 表征",
+        "SHAPE H1",
+        "数形结合"
+      ],
+      "present_behavior": "能在需要时切换表征并保持关系不变。",
+      "absent_behavior": "容易停留在题目原有表征，不能主动建立等价的图形或代数表示。"
+    },
+    {
+      "id": "A2",
+      "domain_id": "I",
+      "domain_name": "结构抽象",
+      "name_zh": "整体代换与换元化归",
+      "name_en": "Substitution & Structural Chunking",
+      "description": "剥离复杂外表，将复合子结构打包为整体对象（整体换元、三角换元、等量代换/消元），实现降次化简。",
+      "reference_labels": [
+        "Sfard 物化",
+        "换元/等量代换",
+        "SHAPE H3/H5"
+      ],
+      "present_behavior": "能识别可整体代换的子结构。",
+      "absent_behavior": "容易逐项展开，难以把重复子结构视为整体进行换元。"
+    },
+    {
+      "id": "A3",
+      "domain_id": "I",
+      "domain_name": "结构抽象",
+      "name_zh": "条件重构与等价转化",
+      "name_en": "Reformulation & Equivalent Reduction",
+      "description": "将隐蔽条件或目标改写为等价命题（如恒成立⇔最值、零点个数⇔曲线交点、参变分离、补集转化）。",
+      "reference_labels": [
+        "Pólya 化归",
+        "SHAPE H2",
+        "函数与方程"
+      ],
+      "present_behavior": "能在转换条件和目标时保持等价性。",
+      "absent_behavior": "难以主动重构隐含条件，可能把单向蕴含当作等价。"
+    },
+    {
+      "id": "A4",
+      "domain_id": "II",
+      "domain_name": "探索合情",
+      "name_zh": "特殊化探路与极端分析",
+      "name_en": "Specializing, Special Values & Extremal Probing",
+      "description": "面对陌生/抽象/含参问题时，主动代入特殊值（0, 1, −1）、特殊位置或考察极端边界以探明方向。",
+      "reference_labels": [
+        "Mason 特殊化",
+        "特殊值法",
+        "SHAPE H5"
+      ],
+      "present_behavior": "能用特值和极端情形寻找方向。",
+      "absent_behavior": "面对陌生题难以主动试探特殊值或极端情形。"
+    },
+    {
+      "id": "A5",
+      "domain_id": "II",
+      "domain_name": "探索合情",
+      "name_zh": "模式归纳与从简单到一般",
+      "name_en": "Pattern Exploration & Generalization",
+      "description": "主动将高维/大 n 问题降维至 n=1,2,3 列表试算，洞察增量或不变量，猜想通式并过渡到严格证明。",
+      "reference_labels": [
+        "从简单到一般",
+        "Krutetskii 概括",
+        "SHAPE H9"
+      ],
+      "present_behavior": "能从小规模实例发现规律并区分猜想与证明。",
+      "absent_behavior": "难以系统列举小规模实例并提炼一般规律。"
+    },
+    {
+      "id": "A6",
+      "domain_id": "II",
+      "domain_name": "探索合情",
+      "name_zh": "结构类比与跨域迁移",
+      "name_en": "Structural Analogy & Transfer",
+      "description": "穿透表面情境差异，识别新问题与已知模型之间的深层关系同构（平面→空间、等差→等比、旧模→新定义）。",
+      "reference_labels": [
+        "类比推演",
+        "SHAPE H8",
+        "ICLR 24"
+      ],
+      "present_behavior": "能识别结构对应并检验迁移条件。",
+      "absent_behavior": "容易受表面差异影响，难以调用结构相似的已知模型。"
+    },
+    {
+      "id": "A7",
+      "domain_id": "III",
+      "domain_name": "逻辑规划",
+      "name_zh": "分类讨论与完备拆解",
+      "name_en": "Case Decomposition & Exhaustive Partitioning",
+      "description": "准确识别引发分支的临界点（参数符号、对称轴位置、定义域端点），不重不漏拆分并整合结论。",
+      "reference_labels": [
+        "SHAPE H6",
+        "分类与整合",
+        "Pólya 拆解"
+      ],
+      "present_behavior": "能找出分支条件，形成互斥且穷尽的分类，再整合结论。",
+      "absent_behavior": "遇到需要分类的题容易漏分支、重复计数，或只讨论常见情形便推广到全部；不能自行完成互斥且穷尽的划分。"
+    },
+    {
+      "id": "A8",
+      "domain_id": "III",
+      "domain_name": "逻辑规划",
+      "name_zh": "逆向推理与目标导向",
+      "name_en": "Backward Reasoning & Subgoal Chaining",
+      "description": "从待证结论或目标出发，“执果索因”倒推充分条件，搭建子目标链并与已知条件双向会师。",
+      "reference_labels": [
+        "Pólya 逆推",
+        "Krutetskii 可逆性",
+        "SHAPE H10"
+      ],
+      "present_behavior": "能从目标倒推子目标并连接已知条件。",
+      "absent_behavior": "容易只从已知条件向前计算，缺少面向目标的子目标链。"
+    },
+    {
+      "id": "A9",
+      "domain_id": "III",
+      "domain_name": "逻辑规划",
+      "name_zh": "间接推理与构造性思维",
+      "name_en": "Contradiction & Auxiliary Construction",
+      "description": "正面受阻时转向反证法/归谬法；或主动构造辅助对象（辅助线、辅助函数、对偶式、抽屉模型）架桥。",
+      "reference_labels": [
+        "Harel 证明模式",
+        "SHAPE H7/H3",
+        "构造/反证"
+      ],
+      "present_behavior": "能在直接推理受阻时采用反证或辅助构造。",
+      "absent_behavior": "难以主动采用间接证明或构造辅助对象。"
+    },
+    {
+      "id": "A10",
+      "domain_id": "III",
+      "domain_name": "逻辑规划",
+      "name_zh": "对称性与不变量洞察",
+      "name_en": "Symmetry & Invariance",
+      "description": "敏锐发现表达式/图形/操作过程中的轮换对称、奇偶对称或守恒不变量，大幅压缩推演路径。",
+      "reference_labels": [
+        "Posamentier",
+        "Krutetskii 简洁性",
+        "对称/守恒"
+      ],
+      "present_behavior": "能利用对称性或不变量简化问题。",
+      "absent_behavior": "容易忽略对称性和不变量，重复进行等价计算。"
+    },
+    {
+      "id": "A11",
+      "domain_id": "IV",
+      "domain_name": "元认知调控",
+      "name_zh": "策略选择与僵局切换",
+      "name_en": "Strategic Flexibility & Dead-End Switching",
+      "description": "多路径并存时预估运算代价选优；当原路径陷入冗长计算或死胡同时，能及时止损切换策略。",
+      "reference_labels": [
+        "Schoenfeld Control",
+        "MS-DINA",
+        "MATH-Perturb"
+      ],
+      "present_behavior": "能比较策略代价并在受阻后调整路径。",
+      "absent_behavior": "容易固守最初路径，即使计算冗长或无法推进也不切换。"
+    },
+    {
+      "id": "A12",
+      "domain_id": "IV",
+      "domain_name": "元认知调控",
+      "name_zh": "特例检验与严谨性反思",
+      "name_en": "Verification, Boundary Check & Rigor Reflection",
+      "description": "解完后主动用特值/量纲/端点退化情形自检；核查换元后新元范围、定义域、等号条件与增漏根。",
+      "reference_labels": [
+        "Pólya Look Back",
+        "SHAPE H11",
+        "SMART",
+        "TeachArena S0-110",
+        "Pólya (1945) Look Back",
+        "SMART (ACL, 2025/2026)",
+        "Song et al. (SHAPE H11, 2026)",
+        "TeachArena (2026)"
+      ],
+      "present_behavior": "能检查已得到结论的条件、边界与增漏根。",
+      "absent_behavior": "容易省略验算或忽略定义域、换元范围、边界和增漏根。",
+      "diagnostic_signal": "换元忘换积分上下限，或换元后忘记写 t≥0 等新元范围。",
+      "example": "换元 t=x+1/x 后检验 |t|≥2 并舍去增根；空间类比猜想后代入 a=b=c=1 做量纲与数值校验。"
+    }
+  ]
+}
