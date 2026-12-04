@@ -42,17 +42,19 @@ def test_ability_contract():
     [
         {"knowledge_scores": {}},
         {"ability_scores": {}},
-        {"knowledge_scores": {"集合": -0.1}},
-        {"ability_scores": {"A7": 1.1}},
-        {"ability_scores": {"A7": "0.5"}},
+        {"knowledge_scores": {"集合": 0}},
+        {"ability_scores": {"A7": 6}},
+        {"ability_scores": {"A7": 2.5}},
+        {"ability_scores": {"A7": "2"}},
+        {"ability_scores": {"A7": True}},
         {"trait_category": " "},
         {"task": " "},
     ],
 )
 def test_student_query_request_contract(update):
     payload = {
-        "knowledge_scores": {"集合": 0.4},
-        "ability_scores": {"A7": 0.2},
+        "knowledge_scores": {"集合": 3},
+        "ability_scores": {"A7": 2},
         "trait_category": "anxious_achiever",
         "task": "向老师询问集合划分题",
     }
@@ -85,8 +87,8 @@ def test_student_query_generation_uses_complete_profile():
         "test", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
     request = StudentQueryRequest(
-        knowledge_scores={"等价关系": 0.3, "集合划分": 0.1},
-        ability_scores={"A1": 0.8, "A7": 0.2},
+        knowledge_scores={"等价关系": 2, "集合划分": 1},
+        ability_scores={"A1": 4, "A7": 1},
         trait_category="anxious_achiever",
         task="判断一个有限集合上的关系是否为等价关系，并写出对应划分",
         language="zh",
@@ -102,13 +104,13 @@ def test_student_query_generation_uses_complete_profile():
     messages = payloads[0]["messages"]
     prompt_payload = json.loads(messages[1]["content"])
     assert prompt_payload["knowledge_scores"] == {
-        "等价关系": 0.3,
-        "集合划分": 0.1,
+        "等价关系": 2,
+        "集合划分": 1,
     }
     assert prompt_payload["trait_category"] == "anxious_achiever"
     assert prompt_payload["task"] == request.task
     assert prompt_payload["ability_scores"][1]["id"] == "A7"
-    assert prompt_payload["ability_scores"][1]["score"] == 0.2
+    assert prompt_payload["ability_scores"][1]["score"] == 1
 
 
 def test_student_query_rejects_unknown_ability_before_api_call():
@@ -121,8 +123,8 @@ def test_student_query_rejects_unknown_ability_before_api_call():
         ),
     )
     request = StudentQueryRequest(
-        knowledge_scores={"集合": 0.5},
-        ability_scores={"A13": 0.5},
+        knowledge_scores={"集合": 3},
+        ability_scores={"A13": 3},
         trait_category="motivated_novice",
         task="求集合的并集",
     )
