@@ -5,7 +5,7 @@ x-canvas: &canvas
     context: ./vendor/canvas-lms
   image: teachagentbench-canvas:local
   working_dir: /workspace/vendor/canvas-lms
-  entrypoint: ["/bin/bash", "/teachagent/docker/canvas-entrypoint.sh"]
+  entrypoint: ["/bin/bash", "/teachagent/canvas_docker/canvas-entrypoint.sh"]
   environment: &canvas-environment
     APP_HOME: /workspace/vendor/canvas-lms
     RAILS_ENV: development
@@ -19,7 +19,7 @@ x-canvas: &canvas
   volumes:
     - ./vendor/canvas-lms:/workspace/vendor/canvas-lms
     - ./.git:/workspace/.git:ro
-    - ./docker:/teachagent/docker:ro
+    - ./vendor/canvas_docker:/teachagent/canvas_docker:ro
     - ./data/tau2/domains/edu_agent:/teachagent/dataset:ro
     - ./data/simulations:/teachagent/output
     - canvas_gems:/home/docker/.gem
@@ -84,7 +84,7 @@ services:
       file: ./vendor/canvas-lms/docker-compose.yml
       service: web
     profiles: [setup]
-    command: ["/bin/bash", "/teachagent/docker/canvas-init.sh"]
+    command: ["/bin/bash", "/teachagent/canvas_docker/canvas-init.sh"]
 
   postgres:
     extends:

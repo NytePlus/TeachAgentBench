@@ -7,7 +7,7 @@ The main repository is a direct fork of tau2-bench. All upstream history and dom
 | Component | Origin | Upstream | Local path |
 | --- | --- | --- | --- |
 | Framework | NytePlus/TeachAgentBench | sierra-research/tau2-bench | project root |
-| Canvas | NytePlus/canvas-fork | instructure/canvas-lms | vendor/canvas-lms |
+| Canvas | instructure/canvas-lms | official repository | vendor/canvas-lms |
 | Dataset | HF NytePlus/TeachAgentBench | source recorded in manifest | data/tau2/domains/edu_agent |
 
 Git submodule entries pin commits. Remote settings other than those in `.gitmodules` are local checkout configuration; initialize upstream remotes after cloning. Main framework changes remain reviewable against upstream rather than renaming `tau2` imports.

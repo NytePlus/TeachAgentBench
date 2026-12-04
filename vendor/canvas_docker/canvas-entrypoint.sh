@@ -9,5 +9,5 @@ for config_file in docker-compose/config/*.yml; do
     cp "$config_file" config/
   fi
 done
-cp /teachagent/docker/canvas-config/domain.yml config/domain.yml
+cp /teachagent/canvas_docker/canvas-config/domain.yml config/domain.yml
 exec "$@"

@@ -34,7 +34,7 @@ docker compose run --rm runner python scripts/run_benchmark.py --stage 1 --num-t
 docker compose run --rm runner python scripts/run_benchmark.py --stage 2 --num-tasks 1
 
 # 集成与命令行系统测试
-docker compose run --rm runner pytest tests/integration tests/system -q
+docker compose run --rm runner pytest tests/test_integration tests/test_system -q
 ```
 
 Stage 0 的完整评分仍待迁移学生状态更新和课后测验协议；缺少协议时会在模型调用前报错。Stage 0 默认使用 `teachagent_student`（`dashscope/qwen-max`）学生模拟器；Stage 1/2 使用标准用户模拟器。可用 `--agent-llm`、`--user-llm` 覆盖模型。评测按单并发运行，结果保留在 `data/simulations/teachagentbench/`。
@@ -45,7 +45,7 @@ Stage 0 的完整评分仍待迁移学生状态更新和课后测验协议；缺
 
 - `src/tau2/`：上游包，以及 `tutoring`、`canvas_tutoring`、`edu_agent` 扩展。
 - `data/tau2/domains/edu_agent/`：Hugging Face 数据集 submodule。
-- `vendor/canvas-lms/`：`NytePlus/canvas-fork` submodule。
+- `vendor/canvas-lms/`：官方 `instructure/canvas-lms` submodule；seed/export 适配位于 `vendor/canvas_docker/`。
 - `docker-compose.yml`：runner、Canvas、jobs、PostgreSQL、Redis 编排。
 - [迁移与兼容性说明](docs/teachagentbench.md)
 - [测试条件覆盖与证据](docs/teachagentbench-testing.md)

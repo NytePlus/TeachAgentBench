@@ -1,6 +1,6 @@
 # Canvas development stack
 
-The root Compose file extends the pinned Canvas fork's `docker-compose.yml`.
+The root Compose file extends the pinned official Canvas repository's `docker-compose.yml`.
 It provides `canvas`, `canvas-jobs`, PostgreSQL and Redis, plus the Python `runner`.
 Services use project-scoped volumes. The web port binds only to `127.0.0.1:10001`.
 
@@ -15,7 +15,7 @@ docker compose --profile setup run --rm canvas-init
 docker compose --profile canvas up -d canvas canvas-jobs
 ```
 
-`canvas-init` installs the fork's Ruby and JavaScript dependencies, compiles its
+`canvas-init` installs Canvas's Ruby and JavaScript dependencies, compiles its
 assets, creates the database, and invokes Canvas's `db:initial_setup`. It can take
 substantial time and disk space. It does not drop databases or remove volumes.
 Re-run it explicitly when an upstream update requires migrations or asset builds.
@@ -30,7 +30,10 @@ for the loopback-bound development instance; this is not a production deployment
 
 ## Seed and export
 
-The importer is `lib/teach_agent_bench/snapshot.rb` in the Canvas fork.
+The importer is `vendor/canvas_docker/snapshot.rb` in TeachAgentBench.
+The adapter directory is mounted read-only at `/teachagent/canvas_docker`;
+`rails runner /teachagent/canvas_docker/run_snapshot.rb` loads the official
+Canvas application and invokes the external adapter without patching its source.
 The host-side command uses Docker Compose to execute it within Rails:
 
 ```bash
@@ -91,3 +94,34 @@ docker compose --profile setup build --build-arg HTTP_PROXY=http://http.docker.i
 Use the same proxy as container environment variables for `canvas-init` only if
 its dependency download steps also require it. These are build/runtime options,
 not changes to the host's system proxy.
+
+## Official repository pin and external adapter
+
+Canvas is pinned to upstream commit `1c9f0bb8013ed69c4f2efe11fd483025469b7e6c`.
+The former fork only added the seed/export adapter and its specs; both now live
+in `vendor/canvas_docker/`. The application version and database schema are
+unchanged by this migration. Existing database volumes do not need reinitialization.
+This is a logical JSON export, not a full PostgreSQL/attachment backup.
+
+For an existing checkout after updating TeachAgentBench:
+
+```bash
+git submodule sync -- vendor/canvas-lms
+git submodule update --init vendor/canvas-lms
+```
+
+Recreate running Canvas services to pick up the relocated adapter mount.
+Do not use `down -v`; that would delete persistent data.
+
+When the Canvas test database and dependencies are configured, the moved Rails
+integration specs can run from outside the Canvas source tree:
+
+```bash
+docker compose --profile canvas run --rm --no-deps -e RAILS_ENV=test canvas \
+  bundle exec rspec /teachagent/canvas_docker/spec/snapshot_spec.rb
+```
+
+Old TeachAgentBench revisions and branches still pin the former fork commit.
+Deleting that remote does not rewrite their history; use a revision containing
+this migration for fresh clones. This migration does not complete missing real
+Canvas scoring, per-task reset, or imported-exam support described above.

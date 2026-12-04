@@ -13,7 +13,7 @@
       "condition_ids": [
         "C-DATA-001"
       ],
-      "test": "tests/system/test_teachagent_cli.py::test_st001_validate_published_dataset_without_api_keys",
+      "test": "tests/test_system/test_teachagent_cli.py::test_st001_validate_published_dataset_without_api_keys",
       "mock_boundaries": [],
       "api_support_roles": [],
       "recordings": [],
@@ -21,8 +21,8 @@
         "data/simulations/teachagent-tests.xml"
       ],
       "related_tests": [
-        "tests/integration/test_education_dataset.py",
-        "tests/integration/test_teacharena_evaluator.py"
+        "tests/test_integration/test_education_dataset.py",
+        "tests/test_integration/test_teacharena_evaluator.py"
       ]
     },
     {
@@ -35,7 +35,7 @@
       "condition_ids": [
         "C-DATA-001"
       ],
-      "test": "tests/system/test_teachagent_cli.py::test_st002_missing_dataset_reports_recovery",
+      "test": "tests/test_system/test_teachagent_cli.py::test_st002_missing_dataset_reports_recovery",
       "mock_boundaries": [],
       "api_support_roles": [],
       "recordings": [],
@@ -43,8 +43,8 @@
         "data/simulations/teachagent-tests.xml"
       ],
       "related_tests": [
-        "tests/integration/test_education_dataset.py",
-        "tests/integration/test_teacharena_evaluator.py"
+        "tests/test_integration/test_education_dataset.py",
+        "tests/test_integration/test_teacharena_evaluator.py"
       ]
     },
     {
@@ -57,7 +57,7 @@
       "condition_ids": [
         "C-DATA-002"
       ],
-      "test": "tests/system/test_teachagent_cli.py::test_st003_invalid_selection_fails_before_models",
+      "test": "tests/test_system/test_teachagent_cli.py::test_st003_invalid_selection_fails_before_models",
       "mock_boundaries": [],
       "api_support_roles": [],
       "recordings": [],
@@ -65,8 +65,8 @@
         "data/simulations/teachagent-tests.xml"
       ],
       "related_tests": [
-        "tests/integration/test_education_dataset.py",
-        "tests/integration/test_teacharena_evaluator.py"
+        "tests/test_integration/test_education_dataset.py",
+        "tests/test_integration/test_teacharena_evaluator.py"
       ]
     },
     {
@@ -79,7 +79,7 @@
       "condition_ids": [
         "C-SCORE-003"
       ],
-      "test": "tests/system/test_teachagent_cli.py::test_st004_incomplete_student_outcome_protocol_rejected_before_models",
+      "test": "tests/test_system/test_teachagent_cli.py::test_st004_incomplete_student_outcome_protocol_rejected_before_models",
       "mock_boundaries": [],
       "api_support_roles": [],
       "recordings": [],

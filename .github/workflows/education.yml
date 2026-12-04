@@ -19,7 +19,7 @@ jobs:
       - name: Validate all published tasks
         run: docker compose run --rm runner python scripts/run_benchmark.py --validate-only
       - name: Run integration and CLI system tests
-        run: docker compose run --rm runner pytest tests/integration tests/system -q --junitxml=data/simulations/teachagent-tests.xml
+        run: docker compose run --rm runner pytest tests/test_integration tests/test_system tests/test_scripts/test_seed_canvas_adapter.py -q --junitxml=data/simulations/teachagent-tests.xml
       - name: Save test results
         if: always()
         uses: actions/upload-artifact@v4

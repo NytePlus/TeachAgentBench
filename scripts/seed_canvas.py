@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan or apply benchmark fixtures through the bundled Canvas Rails extension."""
+"""Plan or apply benchmark fixtures through the external Canvas Rails adapter."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def main() -> None:
             "exec",
             "rails",
             "runner",
-            "require_relative 'lib/teach_agent_bench/snapshot'; TeachAgentBench::Snapshot.run_from_env",
+            "/teachagent/canvas_docker/run_snapshot.rb",
         ]
     )
     print(json.dumps(plan, indent=2))

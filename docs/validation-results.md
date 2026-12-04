@@ -5,7 +5,7 @@
 - Framework upstream: `sierra-research/tau2-bench` at `768f3d8fe8528b4f32a5096f9ed008ae50f48ead`.
 - TeachArena source release: `CinderD/TeachArena` at `d9a673dc7c32d45df6c08a05e70d276da9e8a164`.
 - Published dataset: `NytePlus/TeachAgentBench` at `004a1d42f58636e7ebe2ab2b1ec41a9eb1d9eb33`.
-- Canvas fork with seed/export extension: `5355cf4c7fd5301d2b1d21e0488568e6d2c20ef4`.
+- Historical Canvas adapter validation used `5355cf4c7fd5301d2b1d21e0488568e6d2c20ef4`. The adapter has since moved to `vendor/canvas_docker/`, with Canvas pinned to official upstream `1c9f0bb8013ed69c4f2efe11fd483025469b7e6c`; this historical entry is not a claim that the migrated live stack has been validated.
 
 Both GitHub repositories were verified as direct forks of the specified upstream repositories. Both submodule commits are published and pinned by the parent gitlinks. The Hugging Face checkout is clean. The standalone download script was also verified in Docker against the public pinned HF commit, without reusing the local dataset directory.
 
@@ -17,7 +17,7 @@ Docker Compose runner build succeeded with the `education` and `dev` extras and 
 
 ```bash
 docker compose run --rm runner pytest \
-  tests/integration tests/system tests/test_environment.py \
+  tests/test_integration tests/test_system tests/test_environment.py \
   tests/test_tasks.py tests/test_user.py tests/test_domains/test_mock \
   tests/test_benchmark/test_banking_entity.py \
   -q --junitxml=data/simulations/teachagent-tests.xml
