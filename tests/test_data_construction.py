@@ -7,11 +7,13 @@ import pytest
 from pydantic import ValidationError
 
 from tau2.data_construction import (
+    DeepSeekClient,
     SolveRequest,
     StudentAnswerGenerator,
+    StudentQueryGenerator,
+    StudentQueryRequest,
     load_ability_catalog,
 )
-from tau2.data_construction.generator import DeepSeekClient
 from tau2.data_construction.models import StudentAnswer
 from tau2.data_construction.questions import CanvasQuestionBank, LocalQuestionBank
 
@@ -33,6 +35,100 @@ def test_ability_contract():
             knowledge_known=True,
             abilities={"A7": False},
         )
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"knowledge_scores": {}},
+        {"ability_scores": {}},
+        {"knowledge_scores": {"集合": -0.1}},
+        {"ability_scores": {"A7": 1.1}},
+        {"ability_scores": {"A7": "0.5"}},
+        {"trait_category": " "},
+        {"task": " "},
+    ],
+)
+def test_student_query_request_contract(update):
+    payload = {
+        "knowledge_scores": {"集合": 0.4},
+        "ability_scores": {"A7": 0.2},
+        "trait_category": "anxious_achiever",
+        "task": "向老师询问集合划分题",
+    }
+    payload.update(update)
+    with pytest.raises(ValidationError):
+        StudentQueryRequest.model_validate(payload)
+
+
+def test_student_query_generation_uses_complete_profile():
+    payloads = []
+
+    def handler(request):
+        payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": "老师，我会列关系矩阵，但不太会判断它怎样对应集合划分，可以提示我第一步吗？",
+                        },
+                    }
+                ]
+            },
+        )
+
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    request = StudentQueryRequest(
+        knowledge_scores={"等价关系": 0.3, "集合划分": 0.1},
+        ability_scores={"A1": 0.8, "A7": 0.2},
+        trait_category="anxious_achiever",
+        task="判断一个有限集合上的关系是否为等价关系，并写出对应划分",
+        language="zh",
+    )
+    result = StudentQueryGenerator(client).generate(request)
+
+    assert result["query"].startswith("老师，我会列关系矩阵")
+    assert result["request"] == request.model_dump()
+    assert [item["id"] for item in result["ability_profile"]] == ["A1", "A7"]
+    assert len(result["api_calls"]) == 1
+    assert len(payloads) == 1
+    assert "response_format" not in payloads[0]
+    messages = payloads[0]["messages"]
+    prompt_payload = json.loads(messages[1]["content"])
+    assert prompt_payload["knowledge_scores"] == {
+        "等价关系": 0.3,
+        "集合划分": 0.1,
+    }
+    assert prompt_payload["trait_category"] == "anxious_achiever"
+    assert prompt_payload["task"] == request.task
+    assert prompt_payload["ability_scores"][1]["id"] == "A7"
+    assert prompt_payload["ability_scores"][1]["score"] == 0.2
+
+
+def test_student_query_rejects_unknown_ability_before_api_call():
+    client = DeepSeekClient(
+        "test",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: pytest.fail("provider must not be called")
+            )
+        ),
+    )
+    request = StudentQueryRequest(
+        knowledge_scores={"集合": 0.5},
+        ability_scores={"A13": 0.5},
+        trait_category="motivated_novice",
+        task="求集合的并集",
+    )
+    with pytest.raises(ValueError, match="Unknown ability"):
+        StudentQueryGenerator(client).generate(request)
+    assert client.calls == []
 
 
 def test_local_lookup_guards(tmp_path):

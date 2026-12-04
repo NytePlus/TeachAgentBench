@@ -1,0 +1,44 @@
+"""Shared audited DeepSeek client for all data-construction generators."""
+
+import os
+
+import httpx
+
+
+class DeepSeekClient:
+    """Small text/JSON client with credential-free request and response audit."""
+
+    def __init__(self, api_key=None, model="deepseek-flash", client=None):
+        self.api_key = api_key or os.environ.get("DEEPSEEK_API_KEY")
+        if not self.api_key:
+            raise ValueError("Set DEEPSEEK_API_KEY")
+        self.model = model
+        self.client = client or httpx.Client(timeout=180)
+        self.calls = []
+
+    def complete(self, messages, schema=None):
+        """Validate output and reject truncated responses rather than using them."""
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.7,
+            "max_tokens": 4096,
+            "thinking": {"type": "disabled"},
+        }
+        if schema is not None:
+            payload["response_format"] = {"type": "json_object"}
+        response = self.client.post(
+            "https://api.deepseek.com/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json=payload,
+        )
+        response.raise_for_status()
+        raw = response.json()
+        self.calls.append({"request": payload, "response": raw})
+        choice = raw["choices"][0]
+        if choice["finish_reason"] != "stop":
+            raise ValueError(f"Incomplete provider response: {choice['finish_reason']}")
+        content = choice["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Provider returned empty text")
+        return schema.model_validate_json(content) if schema is not None else content

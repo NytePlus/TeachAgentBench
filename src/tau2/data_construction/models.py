@@ -1,8 +1,15 @@
-"""Strict input and output contracts for synthetic written student work."""
+"""Strict contracts for synthetic student answers and task queries."""
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 
 class SolveRequest(BaseModel):
@@ -50,3 +57,44 @@ class StudentAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     work: str = Field(min_length=1)
     final_answer: str = Field(min_length=1)
+
+
+class StudentQueryRequest(BaseModel):
+    """Profile and task used to synthesize one student's concrete query."""
+
+    model_config = ConfigDict(extra="forbid")
+    knowledge_scores: dict[str, float] = Field(min_length=1)
+    ability_scores: dict[str, float] = Field(min_length=1)
+    trait_category: str = Field(min_length=1)
+    task: str = Field(min_length=1)
+    language: Literal["zh", "en"] = "zh"
+
+    @field_validator("knowledge_scores", "ability_scores", mode="before")
+    @classmethod
+    def validate_score_types(cls, value):
+        """Reject booleans and strings instead of coercing them to scores."""
+        if not isinstance(value, dict):
+            return value
+        for key, score in value.items():
+            if not isinstance(key, str) or not key.strip():
+                raise ValueError("Score keys must be nonempty strings")
+            if isinstance(score, bool) or not isinstance(score, (int, float)):
+                raise ValueError(f"Score must be a JSON number: {key}")
+        return value
+
+    @field_validator("knowledge_scores", "ability_scores")
+    @classmethod
+    def validate_score_ranges(cls, value: dict[str, float]) -> dict[str, float]:
+        """Require finite normalized scores without inventing a hidden scale."""
+        for key, score in value.items():
+            if not 0 <= score <= 1:
+                raise ValueError(f"Score must be between 0 and 1: {key}")
+        return value
+
+    @field_validator("trait_category", "task")
+    @classmethod
+    def validate_nonblank_text(cls, value: str) -> str:
+        """Reject whitespace-only profile and task descriptions."""
+        if not value.strip():
+            raise ValueError("Text fields cannot be blank")
+        return value
