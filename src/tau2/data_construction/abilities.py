@@ -5,6 +5,22 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+ABILITY_SCORE_LABELS = {
+    1: "very weak",
+    2: "weak",
+    3: "moderate",
+    4: "strong",
+    5: "very strong",
+}
+
+
+def ability_score_label(score: int) -> str:
+    """Convert an audited numeric ability score to its model-facing level."""
+    try:
+        return ABILITY_SCORE_LABELS[score]
+    except KeyError as exc:
+        raise ValueError(f"Ability score must be from 1 to 5: {score}") from exc
+
 
 class Ability(BaseModel):
     """One ability definition and its observable simulation anchors."""

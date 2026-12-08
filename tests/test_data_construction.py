@@ -8,19 +8,83 @@ from pydantic import ValidationError
 
 from tau2.data_construction import (
     DEFAULT_DATA_CONSTRUCTION_MODEL,
+    EDUCATION_REQUEST_ADAPTER,
+    FIELD_SELECTION_SYSTEM_PROMPT,
+    CriticResult,
     DeepSeekClient,
+    EducationDataGenerator,
     SolveRequest,
     StudentAnswerGenerator,
+    StudentModelFieldSelection,
     StudentQueryGenerator,
     StudentQueryRequest,
     load_ability_catalog,
 )
+from tau2.data_construction.critics import (
+    _knowledge_mastery_state,
+    _overall_verdict,
+)
 from tau2.data_construction.models import StudentAnswer
 from tau2.data_construction.questions import CanvasQuestionBank, LocalQuestionBank
+from tau2.data_construction.transcripts import save_generation
 from tau2.data_construction.zpd import (
     ZPD_KNOWLEDGE_LEVELS,
     describe_knowledge_scores,
 )
+
+
+def _critic_content(*, verdict="aligned"):
+    return json.dumps(
+        {
+            "evidence": ["observable evidence"],
+            "mismatches": [],
+            "rationale": "The generated behavior matches the supplied state.",
+            "verdict": verdict,
+        }
+    )
+
+
+def _field_selection_content(*, knowledge, abilities):
+    return json.dumps(
+        {
+            "knowledge": [
+                {
+                    "rationale": f"{name} is required by this task.",
+                    "knowledge_point": name,
+                }
+                for name in knowledge
+            ],
+            "abilities": [
+                {
+                    "rationale": f"{ability_id} is required by this task.",
+                    "ability_id": ability_id,
+                }
+                for ability_id in abilities
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+
+def _learning_traits_payload():
+    return {
+        "global_traits": {
+            "concept_acquisition": "Relational",
+            "interaction_expectation": "Guided_Regulated",
+        },
+        "prioritized_traits": {
+            "representation_priority": [
+                "Semantic_Structural",
+                "Syntactic_Surface",
+            ],
+            "search_strategy_priority": [
+                "Means_Ends_Assisted_Forward",
+                "Pure_Means_Ends_Backward",
+                "Exploratory_Forward",
+                "Schema_Driven_Forward",
+            ],
+        },
+    }
 
 
 def test_ability_contract():
@@ -59,7 +123,31 @@ def test_data_construction_default_model():
         {"ability_scores": {"A7": 2.5}},
         {"ability_scores": {"A7": "2"}},
         {"ability_scores": {"A7": True}},
-        {"trait_category": " "},
+        {
+            "learning_traits": {
+                **_learning_traits_payload(),
+                "prioritized_traits": {
+                    **_learning_traits_payload()["prioritized_traits"],
+                    "representation_priority": [
+                        "Semantic_Structural",
+                        "Semantic_Structural",
+                    ],
+                },
+            }
+        },
+        {
+            "learning_traits": {
+                **_learning_traits_payload(),
+                "prioritized_traits": {
+                    **_learning_traits_payload()["prioritized_traits"],
+                    "search_strategy_priority": [
+                        "Means_Ends_Assisted_Forward",
+                        "Pure_Means_Ends_Backward",
+                        "Exploratory_Forward",
+                    ],
+                },
+            }
+        },
         {"task": " "},
     ],
 )
@@ -67,7 +155,7 @@ def test_student_query_request_contract(update):
     payload = {
         "knowledge_scores": {"集合": 3},
         "ability_scores": {"A7": 2},
-        "trait_category": "anxious_achiever",
+        "learning_traits": _learning_traits_payload(),
         "task": "向老师询问集合划分题",
     }
     payload.update(update)
@@ -86,11 +174,129 @@ def test_zpd_knowledge_levels_are_distinct_and_bilingual():
     assert "实际发展水平" in ZPD_KNOWLEDGE_LEVELS[3]["zh"]
 
 
+def test_critic_overall_verdict_precedence():
+    assert (
+        _overall_verdict(
+            {
+                "knowledge": {"verdict": "aligned"},
+                "ability": {"verdict": "aligned"},
+            }
+        )
+        == "aligned"
+    )
+    assert (
+        _overall_verdict(
+            {
+                "knowledge": {"verdict": "aligned"},
+                "ability": {"verdict": "misaligned"},
+            }
+        )
+        == "misaligned"
+    )
+
+
+def test_query_critic_collapses_zpd_to_binary_mastery():
+    state = _knowledge_mastery_state(
+        [
+            {"knowledge_point": "知识点一", "score": 1},
+            {"knowledge_point": "知识点二", "score": 2},
+            {"knowledge_point": "知识点三", "score": 3},
+        ]
+    )
+    assert state.splitlines() == [
+        "知识点一: 未掌握",
+        "知识点二: 未掌握",
+        "知识点三: 掌握",
+    ]
+
+
+def test_critic_result_places_analysis_before_verdict():
+    assert list(CriticResult.model_json_schema()["properties"]) == [
+        "evidence",
+        "mismatches",
+        "rationale",
+        "verdict",
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload,error",
+    [
+        (
+            {
+                "evidence": ["学生表现出困难"],
+                "mismatches": [],
+                "rationale": "理由支持对齐。",
+                "verdict": "misaligned",
+            },
+            "misaligned requires at least one explicit mismatch",
+        ),
+        (
+            {
+                "evidence": [],
+                "mismatches": [],
+                "rationale": "没有提供支持证据。",
+                "verdict": "aligned",
+            },
+            "aligned requires supporting evidence",
+        ),
+    ],
+)
+def test_critic_result_rejects_structural_verdict_contradictions(payload, error):
+    with pytest.raises(ValidationError, match=error):
+        CriticResult.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "evidence": ["支持证据"],
+            "mismatches": [],
+            "rationale": "证据支持状态。",
+            "verdict": "aligned",
+        },
+        {
+            "evidence": ["观察到的行为"],
+            "mismatches": ["与状态明确矛盾"],
+            "rationale": "存在明确矛盾。",
+            "verdict": "misaligned",
+        },
+    ],
+)
+def test_critic_result_accepts_consistent_structures(payload):
+    assert CriticResult.model_validate(payload).verdict == payload["verdict"]
+
+
+def test_critic_result_rejects_insufficient_evidence_verdict():
+    with pytest.raises(
+        ValidationError, match="Input should be 'aligned' or 'misaligned'"
+    ):
+        CriticResult.model_validate(
+            {
+                "evidence": [],
+                "mismatches": [],
+                "rationale": "没有足够信息。",
+                "verdict": "insufficient_evidence",
+            }
+        )
+
+
 def test_student_query_generation_uses_complete_profile():
     payloads = []
 
     def handler(request):
-        payloads.append(json.loads(request.content))
+        payload = json.loads(request.content)
+        payloads.append(payload)
+        system = payload["messages"][0]["content"]
+        if "student-model field selector" in system:
+            content = _field_selection_content(
+                knowledge=["等价关系", "集合划分"], abilities=["A7"]
+            )
+        elif "response_format" in payload:
+            content = _critic_content()
+        else:
+            content = "老师，我会检查关系性质，但不太会判断它怎样对应集合划分，可以提示我第一步吗？"
         return httpx.Response(
             200,
             json={
@@ -99,7 +305,7 @@ def test_student_query_generation_uses_complete_profile():
                         "finish_reason": "stop",
                         "message": {
                             "role": "assistant",
-                            "content": "老师，我会列关系矩阵，但不太会判断它怎样对应集合划分，可以提示我第一步吗？",
+                            "content": content,
                         },
                     }
                 ]
@@ -110,39 +316,119 @@ def test_student_query_generation_uses_complete_profile():
         "test", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
     request = StudentQueryRequest(
-        knowledge_scores={"等价关系": 2, "集合划分": 1},
+        knowledge_scores={"等价关系": 2, "集合划分": 1, "指数函数": 3},
         ability_scores={"A1": 4, "A7": 1},
-        trait_category="anxious_achiever",
+        learning_traits=_learning_traits_payload(),
         task="判断一个有限集合上的关系是否为等价关系，并写出对应划分",
         language="zh",
     )
     result = StudentQueryGenerator(client).generate(request)
 
-    assert result["query"].startswith("老师，我会列关系矩阵")
+    assert result["schema_version"] == "1.4"
+    assert result["query"].startswith("老师，我会检查关系性质")
     assert result["request"] == request.model_dump()
     assert result["knowledge_profile"][0]["score"] == 2
-    assert [item["id"] for item in result["ability_profile"]] == ["A1", "A7"]
-    assert len(result["api_calls"]) == 1
-    assert len(payloads) == 1
-    assert "response_format" not in payloads[0]
-    messages = payloads[0]["messages"]
+    assert [item["id"] for item in result["ability_profile"]] == ["A7"]
+    assert [item["score"] for item in result["ability_profile"]] == [1]
+    assert result["field_selection"]["discarded_knowledge_points"] == ["指数函数"]
+    assert result["field_selection"]["discarded_ability_ids"] == ["A1"]
+    assert result["critics"]["overall_verdict"] == "aligned"
+    assert set(result["critics"]) == {
+        "overall_verdict",
+        "knowledge",
+        "ability",
+        "trait",
+    }
+    assert len(result["api_calls"]) == 5
+    assert len(payloads) == 5
+    selector_input = payloads[0]["messages"][1]["content"]
+    assert "等价关系" in selector_input
+    assert "集合划分" in selector_input
+    assert "指数函数" in selector_input
+    assert "Ability ID: A1" in selector_input
+    assert "Name: 表征转换与数形结合" in selector_input
+    assert "Ability ID: A7" in selector_input
+    assert "Name: 分类讨论与完备拆解" in selector_input
+    assert "Learning-and-thinking traits" not in selector_input
+    assert "Relational - 关系理解型" not in selector_input
+    assert "2/5" not in selector_input
+    assert "very weak" not in selector_input
+    messages = payloads[1]["messages"]
     scenario = messages[1]["content"]
     assert scenario.startswith("<scenario>\nPersona:")
     assert scenario.endswith("</scenario>")
     assert "Domain: tutoring" in scenario
-    assert "Trait category: anxious_achiever" in scenario
+    assert "概念习得倾向:" in scenario
+    assert "Relational - 关系理解型" in scenario
+    assert "问题表征倾向优先级:" in scenario
+    assert "1. Semantic_Structural - 语义结构型" in scenario
+    assert "解题搜索路径优先级:" in scenario
+    assert "1. Means_Ends_Assisted_Forward - 手段-目的辅助正推" in scenario
+    assert "教学交互预期:" in scenario
+    assert "Guided_Regulated - 启发脚手架型" in scenario
+    assert "可观察行为:" in scenario
     assert "Known info:\n        No independently mastered" in scenario
     assert "Unknown info:\n        集合划分:" in scenario
     assert "处于最近发展区" in scenario
     assert "超出当前发展能力范围" in scenario
+    assert (
+        "等价关系: 处于最近发展区：尚不能独立完成，但在成人或更有能力同伴提供适当示例、提示、追问或分步支架时，可以理解并完成。"
+        in scenario
+    )
+    assert (
+        "集合划分: 超出当前发展能力范围：尚未具备必要的前置理解，无法独立处理该知识点；即使给予明确示例、分步支架，也很难正确推进。"
+        in scenario
+    )
+    assert "ZPD interpretation:" not in scenario
+    assert "分步提示和持续支架" not in scenario
     assert f"Task instructions:\n        {request.task}" in scenario
     assert "Knowledge profile (ZPD-grounded):" in scenario
     assert "等价关系: 2/5" not in scenario
     assert "集合划分: 1/5" not in scenario
-    assert "A7 分类讨论与完备拆解: 1/5" in scenario
+    assert (
+        "Ability score scale: very weak, weak, moderate, strong, very strong"
+        in scenario
+    )
+    assert "A1 表征转换与数形结合: strong" not in scenario
+    assert "A7 分类讨论与完备拆解: very weak" in scenario
+    assert "A1 表征转换与数形结合: 4/5" not in scenario
+    assert "A7 分类讨论与完备拆解: 1/5" not in scenario
     assert "Description:" in scenario
     with pytest.raises(json.JSONDecodeError):
         json.loads(scenario)
+    critic_inputs = [payload["messages"][1]["content"] for payload in payloads[2:]]
+    critic_output_contract = payloads[2]["messages"][0]["content"]
+    assert critic_output_contract.index(
+        "evidence (array"
+    ) < critic_output_contract.index("verdict (one of")
+    assert "Write the verdict last, after the rationale" in critic_output_contract
+    assert "Knowledge mastery state (binary; no ZPD scores)" in critic_inputs[0]
+    assert "等价关系: 未掌握" in critic_inputs[0]
+    assert "集合划分: 未掌握" in critic_inputs[0]
+    assert "处于最近发展区" not in critic_inputs[0]
+    assert "超出当前发展能力范围" not in critic_inputs[0]
+    assert "Ability state:" not in critic_inputs[0]
+    assert "Learning and thinking trait profile:" not in critic_inputs[0]
+    assert "Ability state:" in critic_inputs[1]
+    assert "A1 表征转换与数形结合: strong" not in critic_inputs[1]
+    assert "A7 分类讨论与完备拆解: very weak" in critic_inputs[1]
+    assert "/5" not in critic_inputs[1]
+    assert "Knowledge mastery state" not in critic_inputs[1]
+    assert "Learning and thinking trait profile:" not in critic_inputs[1]
+    ability_critic_system = payloads[3]["messages"][0]["content"]
+    assert "Judge alignment only for those task-relevant abilities" in (
+        ability_critic_system
+    )
+    assert "absence of evidence for an irrelevant" in ability_critic_system
+    assert "Learning and thinking trait profile:" in critic_inputs[2]
+    assert "关系理解型" in critic_inputs[2]
+    assert "启发脚手架型" in critic_inputs[2]
+    assert "A7 分类讨论与完备拆解" not in critic_inputs[2]
+    assert "Knowledge mastery state" not in critic_inputs[2]
+    assert all(
+        payload["response_format"] == {"type": "json_object"}
+        for payload in payloads[2:]
+    )
 
 
 def test_student_query_rejects_unknown_ability_before_api_call():
@@ -157,7 +443,7 @@ def test_student_query_rejects_unknown_ability_before_api_call():
     request = StudentQueryRequest(
         knowledge_scores={"集合": 3},
         ability_scores={"A13": 3},
-        trait_category="motivated_novice",
+        learning_traits=_learning_traits_payload(),
         task="求集合的并集",
     )
     with pytest.raises(ValueError, match="Unknown ability"):
@@ -214,15 +500,19 @@ def test_generation_and_canvas_answer_isolation():
     payloads = []
 
     def deepseek_handler(request):
-        payloads.append(json.loads(request.content))
+        payload = json.loads(request.content)
+        payloads.append(payload)
         assert "SECRET" not in request.content.decode()
+        content = (
+            _critic_content() if "response_format" in payload else "学生过程，答案为2"
+        )
         return httpx.Response(
             200,
             json={
                 "choices": [
                     {
                         "finish_reason": "stop",
-                        "message": {"content": "学生过程，答案为2"},
+                        "message": {"content": content},
                     }
                 ]
             },
@@ -243,23 +533,32 @@ def test_generation_and_canvas_answer_isolation():
     assert result["answer"] == "学生过程，答案为2"
     assert payloads[0]["messages"][1]["content"] == "题目"
     assert "response_format" not in payloads[0]
-    assert len(payloads) == 1
+    assert len(payloads) == 3
+    assert result["critics"]["overall_verdict"] == "aligned"
+    assert "Knowledge-mastery state:" in payloads[1]["messages"][1]["content"]
+    assert "Ability deficits:" not in payloads[1]["messages"][1]["content"]
+    assert "Ability deficits:" in payloads[2]["messages"][1]["content"]
+    assert "Knowledge-mastery state:" not in payloads[2]["messages"][1]["content"]
     assert "weight" not in json.dumps(payloads)
 
 
-def test_knowledge_point_two_separate_calls():
-    responses = iter(
-        [{"text": "求2+2", "choices": {}}, {"work": "2+2=4", "final_answer": "4"}]
-    )
-
+def test_knowledge_point_generation_then_answer_critics():
     def handler(request):
+        payload = json.loads(request.content)
+        system = payload["messages"][0]["content"]
+        if system.startswith("Create one self-contained"):
+            content = json.dumps({"text": "求2+2", "choices": {}})
+        elif "response_format" in payload:
+            content = _critic_content()
+        else:
+            content = "2+2=5，答案为5"
         return httpx.Response(
             200,
             json={
                 "choices": [
                     {
                         "finish_reason": "stop",
-                        "message": {"content": json.dumps(next(responses))},
+                        "message": {"content": content},
                     }
                 ]
             },
@@ -273,8 +572,13 @@ def test_knowledge_point_two_separate_calls():
             knowledge_point="加法", knowledge_known=True, abilities={"A7": False}
         )
     )
-    assert len(result["api_calls"]) == 2
+    assert len(result["api_calls"]) == 4
     assert result["question"]["source"]["kind"] == "generated_from_knowledge_point"
+    assert set(result["critics"]) == {
+        "overall_verdict",
+        "knowledge",
+        "ability_deficits",
+    }
 
 
 @pytest.mark.parametrize(
@@ -299,3 +603,694 @@ def test_invalid_output_rejected(finish, content):
     with pytest.raises(ValueError):
         client.complete([], StudentAnswer)
     assert len(client.calls) == 1
+
+
+def test_save_generation_writes_separate_critic_transcript(tmp_path):
+    output = tmp_path / "result.json"
+    result = {
+        "query": "请提示我第一步。",
+        "critics": {
+            "overall_verdict": "misaligned",
+            "knowledge": {
+                "verdict": "misaligned",
+                "rationale": "需要更多知识状态证据。",
+                "evidence": [],
+                "mismatches": ["未体现最近发展区。"],
+            },
+            "trait": {
+                "verdict": "aligned",
+                "rationale": "语气符合。",
+                "evidence": ["请求提示"],
+                "mismatches": [],
+            },
+        },
+        "api_calls": [],
+    }
+
+    save_generation(result, output)
+
+    assert output.exists()
+    assert output.with_suffix(".txt").exists()
+    critic_path = output.with_suffix(".critics.txt")
+    critic_text = critic_path.read_text()
+    assert "overall_verdict: misaligned" in critic_text
+    assert "[knowledge]" in critic_text
+    assert "- 未体现最近发展区。" in critic_text
+    assert "[trait]" in critic_text
+    with pytest.raises(FileExistsError):
+        save_generation(result, output)
+
+
+def _learner_payload():
+    return {
+        "learner_id": "student-1",
+        "knowledge_scores": {"一元二次方程": 2},
+        "ability_scores": {"A3": 3, "A12": 2},
+        "learning_traits": _learning_traits_payload(),
+    }
+
+
+@pytest.mark.parametrize(
+    "payload,expected_type",
+    [
+        (
+            {
+                "scenario": "teacher_assessment",
+                "audience": "individual",
+                "learners": [_learner_payload()],
+                "assessment_type": "practice",
+                "subject": "数学",
+                "scope": "一元二次方程",
+                "item_count": 2,
+                "duration_minutes": 20,
+                "difficulty_target": 3,
+                "knowledge_points": ["一元二次方程"],
+                "ability_targets": ["A3", "A12"],
+                "bloom_levels": ["apply", "analyze"],
+            },
+            "TeacherAssessmentRequest",
+        ),
+        (
+            {
+                "scenario": "teacher_lesson_plan",
+                "audience": "class",
+                "learners": [_learner_payload()],
+                "subject": "数学",
+                "topic": "配方法",
+                "duration_minutes": 45,
+                "learning_objectives": ["能用配方法解方程"],
+            },
+            "TeacherLessonPlanRequest",
+        ),
+        (
+            {
+                "scenario": "teacher_grading",
+                "assignment": "解 x²-1=0",
+                "student_submission": "x=1",
+                "reference_answer": "x=1 或 x=-1",
+                "rubric": "两根各 5 分",
+                "max_score": 10,
+                "knowledge_points": ["一元二次方程"],
+            },
+            "TeacherGradingRequest",
+        ),
+        (
+            {
+                "scenario": "teacher_personalized_plan",
+                "audience": "individual",
+                "learners": [_learner_payload()],
+                "subject": "数学",
+                "goal": "pass",
+                "time_horizon_weeks": 4,
+                "weekly_minutes": 180,
+            },
+            "TeacherPersonalizedPlanRequest",
+        ),
+        (
+            {
+                "scenario": "teacher_risk_assessment",
+                "audience": "individual",
+                "learners": [_learner_payload()],
+                "subject": "数学",
+                "observed_evidence": ["连续三次漏写负根"],
+            },
+            "TeacherRiskRequest",
+        ),
+        (
+            {
+                "scenario": "teacher_learning_gain",
+                "subject": "数学",
+                "before": _learner_payload(),
+                "after": {
+                    **_learner_payload(),
+                    "knowledge_scores": {"一元二次方程": 3},
+                },
+                "observed_evidence": ["后测能独立完成两道迁移题"],
+            },
+            "TeacherLearningGainRequest",
+        ),
+        (
+            {
+                "scenario": "student_task_query",
+                **{
+                    key: value
+                    for key, value in _learner_payload().items()
+                    if key != "learner_id"
+                },
+                "task": "解 x²-1=0",
+                "student_work": "我只得到 x=1",
+                "query_style": "request_check",
+            },
+            "StudentTaskQueryRequest",
+        ),
+        (
+            {
+                "scenario": "student_knowledge_query",
+                **{
+                    key: value
+                    for key, value in _learner_payload().items()
+                    if key != "learner_id"
+                },
+                "knowledge_point": "一元二次方程",
+                "specific_difficulty": "不理解为什么会有两个根",
+                "query_style": "request_explanation",
+            },
+            "StudentKnowledgeQueryRequest",
+        ),
+        (
+            {
+                "scenario": "student_ppt_query",
+                **{
+                    key: value
+                    for key, value in _learner_payload().items()
+                    if key != "learner_id"
+                },
+                "presentation_title": "配方法",
+                "slide_number": 4,
+                "slide_content": "x²+6x=(x+3)²-9",
+                "specific_difficulty": "不理解为什么要减9",
+                "query_style": "request_hint",
+            },
+            "StudentPPTQueryRequest",
+        ),
+    ],
+)
+def test_complete_education_request_matrix(payload, expected_type):
+    request = EDUCATION_REQUEST_ADAPTER.validate_python(payload)
+    assert type(request).__name__ == expected_type
+
+
+def test_teacher_assessment_generation_and_quality_critic():
+    payloads = []
+    artifact = {
+        "title": "一元二次方程练习",
+        "instructions": "写出过程。",
+        "items": [
+            {
+                "item_id": "1",
+                "question_type": "multiple_choice",
+                "prompt": "方程 x²-1=0 的解是？",
+                "options": ["x=1", "x=-1", "x=±1"],
+                "correct_answer": "x=±1",
+                "solution": "因式分解为 (x-1)(x+1)=0。",
+                "difficulty": 3,
+                "zpd_alignment": "within",
+                "knowledge_points": ["一元二次方程"],
+                "bloom_level": "apply",
+                "ability_targets": ["A3"],
+                "distractors": [
+                    {"text": "x=1", "misconception": "只保留一个根"},
+                    {"text": "x=-1", "misconception": "只保留一个根"},
+                ],
+            },
+            {
+                "item_id": "2",
+                "question_type": "worked_response",
+                "prompt": "比较两种解法并判断哪种更便于验算。",
+                "options": [],
+                "correct_answer": "因式分解更直接。",
+                "solution": "比较步骤并代回检查。",
+                "difficulty": 3,
+                "zpd_alignment": "within",
+                "knowledge_points": ["一元二次方程"],
+                "bloom_level": "analyze",
+                "ability_targets": ["A12"],
+                "distractors": [],
+            },
+        ],
+        "coverage_summary": "覆盖应用、分析及两个目标能力。",
+    }
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        payloads.append(body)
+        content = (
+            json.dumps(artifact, ensure_ascii=False)
+            if len(payloads) == 1
+            else _critic_content()
+        )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
+            },
+        )
+
+    request = EDUCATION_REQUEST_ADAPTER.validate_python(
+        {
+            "scenario": "teacher_assessment",
+            "audience": "individual",
+            "learners": [_learner_payload()],
+            "assessment_type": "practice",
+            "subject": "数学",
+            "scope": "一元二次方程",
+            "item_count": 2,
+            "duration_minutes": 20,
+            "difficulty_target": 3,
+            "knowledge_points": ["一元二次方程"],
+            "ability_targets": ["A3", "A12"],
+            "bloom_levels": ["apply", "analyze"],
+        }
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    result = EducationDataGenerator(client).generate(request)
+
+    assert result["artifact"]["items"][0]["correct_answer"] == "x=±1"
+    assert result["critics"]["overall_verdict"] == "aligned"
+    assert len(result["api_calls"]) == 2
+    assert payloads[0]["max_tokens"] == 16384
+    scenario = payloads[0]["messages"][1]["content"]
+    assert scenario.startswith("<education_construction>")
+    assert "A3 条件重构与等价转化: moderate" in scenario
+    assert "处于最近发展区" in scenario
+
+
+@pytest.mark.parametrize(
+    "request_payload,artifact",
+    [
+        (
+            {
+                "scenario": "teacher_lesson_plan",
+                "audience": "class",
+                "learners": [_learner_payload()],
+                "subject": "数学",
+                "topic": "配方法",
+                "duration_minutes": 45,
+                "learning_objectives": ["能用配方法解方程"],
+            },
+            {
+                "title": "配方法",
+                "objectives": ["完成平方"],
+                "concept_explanation": "通过加减同一个数形成完全平方。",
+                "worked_examples": ["x²+6x+5=0 的完整演算"],
+                "prerequisite_repair": ["复习完全平方公式"],
+                "review_plan": ["次日检索练习"],
+                "segments": [
+                    {
+                        "minutes": 45,
+                        "objective": "理解并应用配方法",
+                        "teacher_actions": ["示范后逐步撤除支架"],
+                        "learner_actions": ["完成例题并解释加减项"],
+                        "checks_for_understanding": ["解释为什么要同时减9"],
+                        "cognitive_load_notes": "一次只引入一个变换。",
+                    }
+                ],
+                "exit_check": "独立完成一道迁移题。",
+            },
+        ),
+        (
+            {
+                "scenario": "teacher_grading",
+                "assignment": "解 x²-1=0",
+                "student_submission": "x=1",
+                "reference_answer": "x=1 或 x=-1",
+                "rubric": "两根各 5 分",
+                "max_score": 10,
+                "knowledge_points": ["一元二次方程"],
+            },
+            {
+                "score": 5,
+                "max_score": 10,
+                "correctness_analysis": "只写出了一个根。",
+                "rubric_breakdown": ["正根 5 分；负根缺失 0 分"],
+                "misconceptions": ["忽略负根"],
+                "ability_evidence": [],
+                "feedback_to_student": "因式分解后要分别令两个因式为零。",
+                "next_steps": ["补做含两个实根的题目"],
+            },
+        ),
+        (
+            {
+                "scenario": "teacher_personalized_plan",
+                "audience": "individual",
+                "learners": [_learner_payload()],
+                "subject": "数学",
+                "goal": "pass",
+                "time_horizon_weeks": 4,
+                "weekly_minutes": 180,
+            },
+            {
+                "diagnosis": "基础概念位于最近发展区。",
+                "goal_interpretation": "优先达到核心题稳定得分。",
+                "phases": [
+                    {
+                        "weeks": "1-4",
+                        "objectives": ["掌握三种基本解法"],
+                        "activities": ["每周三次间隔练习"],
+                        "success_criteria": ["核心题正确率达到80%"],
+                    }
+                ],
+                "assessment_schedule": ["每周末小测"],
+                "adaptation_rules": ["连续两次达标后提高迁移难度"],
+            },
+        ),
+        (
+            {
+                "scenario": "teacher_risk_assessment",
+                "audience": "individual",
+                "learners": [_learner_payload()],
+                "subject": "数学",
+                "observed_evidence": ["连续三次漏写负根"],
+            },
+            {
+                "overall_level": "medium",
+                "risks": [
+                    {
+                        "risk": "重复遗漏多解",
+                        "severity": "medium",
+                        "evidence": ["连续三次漏写负根"],
+                        "action": "加入解的个数检查清单",
+                    }
+                ],
+                "protective_factors": ["愿意验算"],
+                "monitoring_plan": ["记录未来四次多解题表现"],
+                "limitations": ["证据仅来自三次作业"],
+            },
+        ),
+        (
+            {
+                "scenario": "teacher_learning_gain",
+                "subject": "数学",
+                "before": _learner_payload(),
+                "after": {
+                    **_learner_payload(),
+                    "knowledge_scores": {"一元二次方程": 3},
+                },
+                "observed_evidence": ["后测能独立完成两道迁移题"],
+            },
+            {
+                "knowledge_changes": ["从需支架提升为可独立完成"],
+                "ability_changes": ["现有证据不足以确认能力等级变化"],
+                "evidence": ["后测能独立完成两道迁移题"],
+                "overall_assessment": "观察到知识掌握提升。",
+                "attribution_caveats": ["不能仅据前后测断言因果"],
+            },
+        ),
+    ],
+)
+def test_other_teacher_scenarios_generate_structured_artifacts(
+    request_payload, artifact
+):
+    calls = []
+
+    def handler(http_request):
+        calls.append(json.loads(http_request.content))
+        content = (
+            json.dumps(artifact, ensure_ascii=False)
+            if len(calls) == 1
+            else _critic_content()
+        )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
+            },
+        )
+
+    request = EDUCATION_REQUEST_ADAPTER.validate_python(request_payload)
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    result = EducationDataGenerator(client).generate(request)
+
+    assert result["artifact"] == artifact
+    assert result["critics"]["overall_verdict"] == "aligned"
+    assert len(result["api_calls"]) == 2
+    assert calls[0]["max_tokens"] == 16384
+
+
+@pytest.mark.parametrize(
+    "scenario,extra,expected",
+    [
+        (
+            "student_task_query",
+            {
+                "task": "解 x²-1=0",
+                "student_work": "我只得到 x=1",
+                "query_style": "request_check",
+            },
+            "Student's existing work: 我只得到 x=1",
+        ),
+        (
+            "student_knowledge_query",
+            {
+                "knowledge_point": "一元二次方程",
+                "learning_context": "刚学完配方法",
+                "specific_difficulty": "不理解为什么会有两个根",
+                "query_style": "request_explanation",
+            },
+            "Ask a concrete question about the following knowledge point",
+        ),
+        (
+            "student_ppt_query",
+            {
+                "presentation_title": "配方法",
+                "slide_number": 4,
+                "slide_content": "x²+6x=(x+3)²-9",
+                "specific_difficulty": "不理解为什么要减9",
+                "query_style": "request_hint",
+            },
+            "Visible slide content",
+        ),
+    ],
+)
+def test_student_knowledge_and_ppt_query_generation(scenario, extra, expected):
+    payloads = []
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        payloads.append(body)
+        system = body["messages"][0]["content"]
+        if "student-model field selector" in system:
+            content = _field_selection_content(
+                knowledge=["一元二次方程"], abilities=["A3", "A12"]
+            )
+        elif "response_format" in body:
+            content = _critic_content()
+        else:
+            content = "老师，这一步为什么要加9再减9？"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
+            },
+        )
+
+    profile = {
+        key: value for key, value in _learner_payload().items() if key != "learner_id"
+    }
+    request = EDUCATION_REQUEST_ADAPTER.validate_python(
+        {"scenario": scenario, **profile, **extra}
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    result = EducationDataGenerator(client).generate(request)
+
+    assert result["query"].startswith("老师")
+    assert len(result["api_calls"]) == 5
+    assert expected in payloads[0]["messages"][1]["content"]
+    assert expected in payloads[1]["messages"][1]["content"]
+
+
+def test_student_query_field_selector_may_omit_an_entire_dimension():
+    payloads = []
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        payloads.append(body)
+        system = body["messages"][0]["content"]
+        if "student-model field selector" in system:
+            content = _field_selection_content(knowledge=[], abilities=[])
+        elif "response_format" in body:
+            content = _critic_content()
+        else:
+            content = "老师，请问我应该从哪里开始？"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
+            },
+        )
+
+    request = StudentQueryRequest(
+        knowledge_scores={"指数函数": 3},
+        ability_scores={"A1": 4},
+        learning_traits=_learning_traits_payload(),
+        task="请老师推荐本周的复习时间安排",
+        language="zh",
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    result = StudentQueryGenerator(client).generate(request)
+
+    assert set(result["critics"]) == {"overall_verdict", "trait"}
+    assert result["field_selection"]["discarded_knowledge_points"] == ["指数函数"]
+    assert result["field_selection"]["discarded_ability_ids"] == ["A1"]
+    assert len(payloads) == 3
+
+
+@pytest.mark.parametrize(
+    "selection,match",
+    [
+        (
+            _field_selection_content(knowledge=["不存在"], abilities=[]),
+            "unknown knowledge points",
+        ),
+        (
+            _field_selection_content(knowledge=[], abilities=["A99"]),
+            "unknown ability IDs",
+        ),
+    ],
+)
+def test_student_query_field_selector_rejects_unknown_fields(selection, match):
+    def handler(_http_request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": selection}}
+                ]
+            },
+        )
+
+    request = StudentQueryRequest(
+        knowledge_scores={"集合": 2},
+        ability_scores={"A7": 2},
+        learning_traits=_learning_traits_payload(),
+        task="求两个集合的交集",
+        language="zh",
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with pytest.raises(ValueError, match=match):
+        StudentQueryGenerator(client).generate(request)
+    assert len(client.calls) == 1
+
+
+def test_student_query_field_selector_normalizes_exact_ability_display_label():
+    payloads = []
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        payloads.append(body)
+        system = body["messages"][0]["content"]
+        if "student-model field selector" in system:
+            content = _field_selection_content(
+                knowledge=["等价关系"],
+                abilities=[
+                    "A7 分类讨论与完备拆解",
+                    "A7 分类讨论与完备拆解",
+                ],
+            )
+        elif "response_format" in body:
+            content = _critic_content()
+        else:
+            content = "老师，我不确定有没有完整检查所有情况。"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
+            },
+        )
+
+    request = StudentQueryRequest(
+        knowledge_scores={"等价关系": 2},
+        ability_scores={"A7": 1},
+        learning_traits=_learning_traits_payload(),
+        task="判断一个关系是否为等价关系",
+        language="zh",
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    result = StudentQueryGenerator(client).generate(request)
+
+    assert result["field_selection"]["abilities"][0]["ability_id"] == "A7"
+    assert result["field_selection"]["normalizations"] == [
+        {
+            "field": "ability_id",
+            "from": "A7 分类讨论与完备拆解",
+            "to": "A7",
+        },
+        {
+            "field": "ability_id",
+            "from": "A7 分类讨论与完备拆解",
+            "to": "A7",
+        },
+    ]
+    assert result["field_selection"]["deduplications"][0]["field"] == "ability_id"
+    assert result["field_selection"]["deduplications"][0]["value"] == "A7"
+    assert [item["id"] for item in result["ability_profile"]] == ["A7"]
+    assert result["critics"]["overall_verdict"] == "aligned"
+
+
+def test_field_selector_input_separates_ability_id_and_name():
+    payloads = []
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        payloads.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": _field_selection_content(
+                                knowledge=[], abilities=[]
+                            )
+                        },
+                    }
+                ]
+            },
+        )
+
+    request = StudentQueryRequest(
+        knowledge_scores={"集合": 2},
+        ability_scores={"A7": 2},
+        learning_traits=_learning_traits_payload(),
+        task="安排复习时间",
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    from tau2.data_construction.profile_selector import select_student_model_fields
+
+    ability = load_ability_catalog().get("A7")
+    select_student_model_fields(
+        client,
+        task=request.task,
+        knowledge_profile=[{"knowledge_point": "集合", "score": 2}],
+        ability_profile=[
+            {
+                "id": "A7",
+                "name": ability.name_zh,
+                "description": ability.description,
+                "score": 2,
+            }
+        ],
+    )
+    selector_input = payloads[0]["messages"][1]["content"]
+    assert "Ability ID: A7" in selector_input
+    assert "Name: 分类讨论与完备拆解" in selector_input
+    assert "- A7 分类讨论与完备拆解" not in selector_input
+
+
+def test_field_selection_schema_accepts_duplicates_for_deterministic_cleanup():
+    payload = json.loads(
+        _field_selection_content(knowledge=["集合", "集合"], abilities=[])
+    )
+    selection = StudentModelFieldSelection.model_validate(payload)
+    assert [item.knowledge_point for item in selection.knowledge] == ["集合", "集合"]
+
+
+def test_field_selection_prompt_contains_exact_output_keys():
+    assert '"knowledge_point"' in FIELD_SELECTION_SYSTEM_PROMPT
+    assert '"ability_id"' in FIELD_SELECTION_SYSTEM_PROMPT
+    assert "Use empty arrays" in FIELD_SELECTION_SYSTEM_PROMPT

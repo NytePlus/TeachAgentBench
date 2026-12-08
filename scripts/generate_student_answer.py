@@ -47,7 +47,14 @@ def main():
     args = parser.parse_args()
     if args.output.suffix == ".txt":
         parser.error("--output must name a JSON file, not a TXT file")
-    if args.output.exists() or args.output.with_suffix(".txt").exists():
+    if any(
+        path.exists()
+        for path in [
+            args.output,
+            args.output.with_suffix(".txt"),
+            args.output.with_suffix(".critics.txt"),
+        ]
+    ):
         parser.error(
             "Output already exists; use a new path to preserve previous results"
         )

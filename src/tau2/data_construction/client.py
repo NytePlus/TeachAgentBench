@@ -23,13 +23,13 @@ class DeepSeekClient:
         self.client = client or httpx.Client(timeout=180)
         self.calls = []
 
-    def complete(self, messages, schema=None):
+    def complete(self, messages, schema=None, *, max_tokens=4096):
         """Validate output and reject truncated responses rather than using them."""
         payload = {
             "model": self.model,
             "messages": messages,
             "temperature": 0.7,
-            "max_tokens": 4096,
+            "max_tokens": max_tokens,
             "thinking": {"type": "disabled"},
         }
         if schema is not None:

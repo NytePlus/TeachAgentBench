@@ -1,0 +1,132 @@
+{
+  "dimensions": {
+    "concept_acquisition": {
+      "Relational": {
+        "zh": {
+          "name": "关系理解型",
+          "description": "通过严密逻辑推导和概念间的内在联系习得新知识；不仅关注怎么做，也追问为什么成立。",
+          "observable_behavior": "倾向于询问原理、证明、条件之间的联系，以及公式为什么成立。"
+        },
+        "en": {
+          "name": "Relational understanding",
+          "description": "Acquires new knowledge through logical derivation and connections among concepts, seeking both how and why a method works.",
+          "observable_behavior": "Tends to ask for principles, proofs, conceptual connections, and reasons a formula is valid."
+        }
+      },
+      "Instrumental": {
+        "zh": {
+          "name": "工具规则型",
+          "description": "通过具体案例和反复套用固定步骤记住解法，优先追求快速得到可执行的解题过程。",
+          "observable_behavior": "倾向于索要清晰步骤、固定套路、考点提示和可直接套用的规则，并减少底层原理铺垫。"
+        },
+        "en": {
+          "name": "Instrumental understanding",
+          "description": "Learns through concrete examples and repeated application of fixed procedures, prioritizing an executable route to an answer.",
+          "observable_behavior": "Tends to request explicit steps, reusable rules, exam cues, and concise procedures rather than extended foundational explanation."
+        }
+      }
+    },
+    "representation_priority": {
+      "Semantic_Structural": {
+        "zh": {
+          "name": "语义结构型",
+          "description": "先依据数学语义、几何直觉或变量间的动态关系构建问题结构，再列式求解。",
+          "observable_behavior": "会描述条件间关系、图形或变量如何变化，并可能主动检查结论是否符合数学或现实语义。"
+        },
+        "en": {
+          "name": "Semantic / structural",
+          "description": "Builds a structural model from mathematical meaning, geometric intuition, or covariation before forming equations.",
+          "observable_behavior": "Describes relationships among conditions or changing quantities and may check whether a result is meaningful."
+        }
+      },
+      "Syntactic_Surface": {
+        "zh": {
+          "name": "句法表层型",
+          "description": "按题目字面关键词机械翻译公式，或停留在图形和符号的表面特征。",
+          "observable_behavior": "容易围绕关键词寻找对应公式、逐项代入试错，或只描述显眼的静态特征而未建立深层关系。"
+        },
+        "en": {
+          "name": "Syntactic / surface",
+          "description": "Translates surface wording mechanically into formulas or attends mainly to visible symbolic and graphical features.",
+          "observable_behavior": "Often matches keywords to formulas, tests options one by one, or describes surface features without a deeper relational model."
+        }
+      }
+    },
+    "search_strategy_priority": {
+      "Pure_Means_Ends_Backward": {
+        "zh": {
+          "name": "纯粹手段-目的倒推",
+          "description": "从目标反向寻找包含该目标的公式，并把缺失量依次设为子目标，直至连接到已知条件。",
+          "observable_behavior": "通常先说最终要得到什么，再连续追问为了得到它还缺哪个量或公式；多步时可能出现子目标堆叠。"
+        },
+        "en": {
+          "name": "Pure means-ends backward",
+          "description": "Works backward from the goal through formulas and nested subgoals until they connect to known quantities.",
+          "observable_behavior": "Starts from the requested result and repeatedly identifies a missing quantity or formula needed for the next subgoal."
+        }
+      },
+      "Schema_Driven_Forward": {
+        "zh": {
+          "name": "图式驱动正推",
+          "description": "识别题目的深层结构类别，调用已经形成的成熟图式，从已知条件正向推进。",
+          "observable_behavior": "会明确识别题型或结构，并从已知条件直接启动一套连贯、熟悉的正向步骤。"
+        },
+        "en": {
+          "name": "Schema-driven forward",
+          "description": "Recognizes the deep problem structure and applies an established schema in a forward direction from the givens.",
+          "observable_behavior": "Explicitly recognizes a problem structure and begins a coherent, familiar sequence of forward steps."
+        }
+      },
+      "Means_Ends_Assisted_Forward": {
+        "zh": {
+          "name": "手段-目的辅助正推",
+          "description": "保留目标导向，同时从当前已知条件正向变形，并持续比较与目标之间的差距。",
+          "observable_behavior": "会一边从已知条件推进，一边说明当前步骤如何接近目标以及下一步还缺什么。"
+        },
+        "en": {
+          "name": "Means-ends assisted forward",
+          "description": "Moves forward from the current state while continually comparing each step with the target and the remaining gap.",
+          "observable_behavior": "Explains how a forward step approaches the goal and what is still missing after that step."
+        }
+      },
+      "Exploratory_Forward": {
+        "zh": {
+          "name": "无目标探索式正推",
+          "description": "暂时搁置最终目标，从已知条件出发探索当前能推出的新信息，逐步发现结构。",
+          "observable_behavior": "会先尝试计算或推出眼下可得的信息，再根据新结果决定后续方向，而不是始终紧盯最终答案。"
+        },
+        "en": {
+          "name": "Nonspecific-goal exploratory forward",
+          "description": "Temporarily sets aside the final goal and explores information derivable from the givens to discover structure incrementally.",
+          "observable_behavior": "First derives whatever information is currently accessible, then chooses a direction from the new result."
+        }
+      }
+    },
+    "interaction_expectation": {
+      "Guided_Regulated": {
+        "zh": {
+          "name": "启发脚手架型",
+          "description": "期待教师或 AI 提供诊断性反馈、知识盲区定位和循序渐进的提示，而不是直接给出完整答案。",
+          "observable_behavior": "倾向于请求提示、追问、分步支架或错误定位，并明确希望保留自主思考空间。"
+        },
+        "en": {
+          "name": "Guided / intelligently regulated",
+          "description": "Expects diagnostic feedback, identification of knowledge gaps, and graduated hints rather than an immediate complete answer.",
+          "observable_behavior": "Tends to request hints, probing questions, staged scaffolding, or error diagnosis while preserving room to think."
+        }
+      },
+      "Efficiency_Externally_Driven": {
+        "zh": {
+          "name": "效率结果型",
+          "description": "以应试或快速完成任务为导向，偏好考点标注、直接总结、明确指令和即时反馈。",
+          "observable_behavior": "倾向于要求直截了当的第一步、固定结论或高效路径，并排斥冗长铺垫。"
+        },
+        "en": {
+          "name": "Efficiency / externally driven",
+          "description": "Prioritizes exam performance or rapid task completion and prefers explicit directions, summaries, and immediate feedback.",
+          "observable_behavior": "Tends to ask for the direct first step, a concise rule, or the fastest route and rejects lengthy preambles."
+        }
+      }
+    }
+  }
+}

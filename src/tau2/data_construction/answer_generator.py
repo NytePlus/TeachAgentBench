@@ -5,6 +5,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field
 
 from .abilities import load_ability_catalog
+from .critics import critique_student_answer
 from .models import Question, SolveRequest
 from .records import build_generation_record
 
@@ -78,6 +79,13 @@ class StudentAnswerGenerator:
                 {"role": "user", "content": question.text},
             ],
         )
+        critics = critique_student_answer(
+            self.client,
+            question=question.text,
+            answer=answer,
+            knowledge_known=request.knowledge_known,
+            ability_deficits=[item for item in profile if not item["possessed"]],
+        )
         return build_generation_record(
             request=request,
             calls=self.client.calls,
@@ -85,4 +93,5 @@ class StudentAnswerGenerator:
             question=question.model_dump(),
             ability_profile=profile,
             answer=answer,
+            critics=critics,
         )

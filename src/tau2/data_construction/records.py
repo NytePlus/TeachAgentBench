@@ -10,7 +10,7 @@ def build_generation_record(
 ) -> dict:
     """Build one versioned result while recording only this generation's calls."""
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.4",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "request": request.model_dump(),
         **generated,

@@ -11,6 +11,8 @@ from pydantic import (
     model_validator,
 )
 
+from .traits import LearningTraits
+
 
 class SolveRequest(BaseModel):
     """Choose exactly one target; mastery and ability possession are independent."""
@@ -65,7 +67,7 @@ class StudentQueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     knowledge_scores: dict[str, int] = Field(min_length=1)
     ability_scores: dict[str, int] = Field(min_length=1)
-    trait_category: str = Field(min_length=1)
+    learning_traits: LearningTraits
     task: str = Field(min_length=1)
     language: Literal["zh", "en"] = "zh"
 
@@ -100,7 +102,7 @@ class StudentQueryRequest(BaseModel):
                 raise ValueError(f"Ability score must be from 1 to 5: {key}")
         return value
 
-    @field_validator("trait_category", "task")
+    @field_validator("task")
     @classmethod
     def validate_nonblank_text(cls, value: str) -> str:
         """Reject whitespace-only profile and task descriptions."""

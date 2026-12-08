@@ -1,4 +1,4 @@
-"""Generate a student query from scores, a trait and a task."""
+"""Generate a student query from scores, structured traits and a task."""
 
 import argparse
 from pathlib import Path
@@ -28,7 +28,14 @@ def main():
     args = parser.parse_args()
     if args.output.suffix == ".txt":
         parser.error("--output must name a JSON file, not a TXT file")
-    if args.output.exists() or args.output.with_suffix(".txt").exists():
+    if any(
+        path.exists()
+        for path in [
+            args.output,
+            args.output.with_suffix(".txt"),
+            args.output.with_suffix(".critics.txt"),
+        ]
+    ):
         parser.error("Output already exists; use a new path")
     request = StudentQueryRequest.model_validate_json(args.request.read_text())
     client = DeepSeekClient(model=args.model)

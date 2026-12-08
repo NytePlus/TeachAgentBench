@@ -2,8 +2,8 @@
 
 ZPD_KNOWLEDGE_LEVELS: dict[int, dict[str, str]] = {
     1: {
-        "zh": "超出当前发展能力范围：尚未具备必要的前置理解，无法独立处理该知识点；即使给予明确示例、分步提示和持续支架，也很难正确推进。",
-        "en": "Beyond the student's current developmental reach: the prerequisite understanding is not yet established. The student cannot work with this knowledge independently and struggles to make correct progress even with explicit examples, step-by-step prompts, and sustained scaffolding.",
+        "zh": "超出当前发展能力范围：尚未具备必要的前置理解，无法独立处理该知识点；即使给予明确示例、分步支架，也很难正确推进。",
+        "en": "Beyond the student's current developmental reach: the prerequisite understanding is not yet established. The student cannot work with this knowledge independently and struggles to make correct progress even with explicit examples and step-by-step scaffolding.",
     },
     2: {
         "zh": "处于最近发展区：尚不能独立完成，但在成人或更有能力同伴提供适当示例、提示、追问或分步支架时，可以理解并完成。",
