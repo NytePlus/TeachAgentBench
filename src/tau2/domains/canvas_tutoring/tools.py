@@ -323,17 +323,13 @@ class CanvasTools(ToolKitBase):
                 "id": q.question_id,
                 "question_name": q.kc,
                 "question_text": q.text,
-                "question_type": q.question_type,
-                "points_possible": q.points_possible,
-                "review_status": q.review_status,
-                "assets": q.assets,
+                "question_type": "multiple_choice_question",
+                "points_possible": 1,
                 "answers": [
                     {
                         "id": letter,
                         "text": text,
-                        "weight": (100 if letter == q.correct_choice else 0)
-                        if q.correct_choice is not None
-                        else None,
+                        "weight": 100 if letter == q.correct_choice else 0,
                     }
                     for letter, text in q.choices.items()
                 ],
@@ -1277,9 +1273,6 @@ class CanvasTools(ToolKitBase):
                 "kc_focus": q.kc_focus,
                 "question_count": len(q.questions),
                 "max_score": q.max_score,
-                "review_status": q.review_status,
-                "source_files": q.source_files,
-                "source_markdown": q.source_markdown,
             }
             for q in self.db.quiz_records.values()
             if q.course_id == course_id
