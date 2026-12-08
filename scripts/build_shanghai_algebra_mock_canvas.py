@@ -15,6 +15,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
+from tau2.data_construction.modules.choice_answers import single_correct_choice
+
 DEFAULT_SOURCE = Path(
     "data/上海高考数学考纲调研与代数题库/"
     "02_高考数学代数题库（12898题）/algebra_questions_full.jsonl"
@@ -161,8 +163,7 @@ def stable_id(prefix: str, source_id: str) -> str:
 
 def correct_choice(question: dict[str, Any], choices: dict[str, str]) -> str | None:
     """Return a Canvas-compatible single choice key when one is available."""
-    answer = str(question.get("answer") or "").strip()
-    return answer if answer in choices else None
+    return single_correct_choice(question.get("answer"), choices)
 
 
 def convert_question(question: dict[str, Any], quiz_id: str) -> dict[str, Any]:

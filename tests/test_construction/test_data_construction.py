@@ -35,6 +35,7 @@ from tau2.data_construction.measurement.zpd import (
     ZPD_KNOWLEDGE_LEVELS,
     describe_knowledge_scores,
 )
+from tau2.data_construction.modules.choice_answers import single_correct_choice
 from tau2.data_construction.modules.critics import (
     _knowledge_mastery_state,
     _overall_verdict,
@@ -177,6 +178,28 @@ def test_bank_filter_deduplicates_reasons_and_only_targets_selected_semester():
         "image_asset_missing": 1,
         "choice_options_missing": 1,
     }
+
+
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        ("$D$", "D"),
+        ("（D）", "D"),
+        ("$[-4,0]$", "B"),
+        ("$k\\in[-4,0]$", "B"),
+        ("ACD", None),
+        ("①②③", None),
+    ],
+)
+def test_single_correct_choice_normalizes_only_unambiguous_answers(answer, expected):
+    options = [
+        {"key": "A", "content": "$\\{-4,0\\}$"},
+        {"key": "B", "content": "$[-4,0]$"},
+        {"key": "C", "content": "$(-\\infty,0]$"},
+        {"key": "D", "content": "$(-\\infty,-4]\\cup[0,+\\infty)$"},
+    ]
+
+    assert single_correct_choice(answer, options) == expected
 
 
 def test_data_construction_default_model():
