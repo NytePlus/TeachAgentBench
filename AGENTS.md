@@ -130,6 +130,8 @@ Other top-level directories:
 - `src/experiments/` — Research/experimental code (self-contained)
 - `docs/` — User-facing documentation
 
+Changes within `data/` must follow the maintenance rules in `data/DATA.md`.
+
 ## Key Patterns
 
 ### Registry System
