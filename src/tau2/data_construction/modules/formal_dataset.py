@@ -6,19 +6,10 @@ import random
 from copy import deepcopy
 from typing import Any
 
+from ..domains.tasks import load_education_task_catalog
 from .education_models import EDUCATION_REQUEST_ADAPTER, EducationDataRequest
 
-FORMAL_SCENARIOS = (
-    "student_task_query",
-    "student_knowledge_query",
-    "student_ppt_query",
-    "teacher_assessment",
-    "teacher_lesson_plan",
-    "teacher_grading",
-    "teacher_personalized_plan",
-    "teacher_risk_assessment",
-    "teacher_learning_gain",
-)
+FORMAL_SCENARIOS = load_education_task_catalog().scenarios()
 
 
 def _questions(database: dict[str, Any]) -> list[dict[str, Any]]:

@@ -4,7 +4,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .abilities import load_ability_catalog
+from ..domains.abilities import load_ability_catalog
 from .critics import critique_student_answer
 from .models import Question, SolveRequest
 from .records import build_generation_record

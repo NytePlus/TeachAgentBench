@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .abilities import ability_score_label
+from ..measurement.ordinal import five_level_label
 
 
 class CriticResult(BaseModel):
@@ -114,7 +114,7 @@ def critique_student_query(
     knowledge_state = _knowledge_mastery_state(knowledge_profile)
     ability_state = "\n".join(
         (
-            f"{item['id']} {item['name']}: {ability_score_label(item['score'])}\n"
+            f"{item['id']} {item['name']}: {five_level_label(item['score'])}\n"
             f"    Description: {item['description']}"
         )
         for item in ability_profile

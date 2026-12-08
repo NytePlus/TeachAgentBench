@@ -97,7 +97,9 @@ def validate_dataset(root: Optional[Path] = None) -> dict[str, int]:
             jsonschema.validate(row, task_schema)
         counts[stage] = len(load_tasks(stage, root=root))
     if manifest.get("collections"):
-        from tau2.data_construction.construction_dataset import ConstructionRecord
+        from tau2.data_construction.modules.construction_dataset import (
+            ConstructionRecord,
+        )
 
         record_ids = set()
         for name, entry in manifest["collections"].items():

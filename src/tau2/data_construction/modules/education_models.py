@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from .traits import LearningTraits
+from ..domains.traits import LearningTraits
 
 Language = Literal["zh", "en"]
 BloomLevel = Literal["remember", "understand", "apply", "analyze", "evaluate", "create"]

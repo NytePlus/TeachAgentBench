@@ -1,12 +1,28 @@
 """Controlled synthetic student answers and task queries."""
 
-from tau2.data_construction.abilities import AbilityCatalog, load_ability_catalog
-from tau2.data_construction.answer_generator import StudentAnswerGenerator
-from tau2.data_construction.client import (
+from tau2.data_construction.domains.abilities import (
+    AbilityCatalog,
+    load_ability_catalog,
+)
+from tau2.data_construction.domains.knowledge import (
+    KnowledgeCatalog,
+    load_knowledge_catalog,
+)
+from tau2.data_construction.domains.tasks import (
+    EducationTaskCatalog,
+    load_education_task_catalog,
+)
+from tau2.data_construction.domains.traits import (
+    LearningTraits,
+    TraitCatalog,
+    load_trait_catalog,
+)
+from tau2.data_construction.modules.answer_generator import StudentAnswerGenerator
+from tau2.data_construction.modules.client import (
     DEFAULT_DATA_CONSTRUCTION_MODEL,
     DeepSeekClient,
 )
-from tau2.data_construction.construction_dataset import (
+from tau2.data_construction.modules.construction_dataset import (
     ConstructionRecord,
     migrate_legacy_constructions,
     promote_construction_dataset,
@@ -15,32 +31,27 @@ from tau2.data_construction.construction_dataset import (
     save_generation_to_dataset,
     validate_construction_dataset,
 )
-from tau2.data_construction.critics import CriticResult
-from tau2.data_construction.education_generator import EducationDataGenerator
-from tau2.data_construction.education_models import (
+from tau2.data_construction.modules.critics import CriticResult
+from tau2.data_construction.modules.education_generator import EducationDataGenerator
+from tau2.data_construction.modules.education_models import (
     EDUCATION_REQUEST_ADAPTER,
     EducationDataRequest,
 )
-from tau2.data_construction.formal_dataset import (
+from tau2.data_construction.modules.formal_dataset import (
     FORMAL_SCENARIOS,
     build_formal_requests,
 )
-from tau2.data_construction.models import SolveRequest, StudentQueryRequest
-from tau2.data_construction.profile_selector import (
+from tau2.data_construction.modules.models import SolveRequest, StudentQueryRequest
+from tau2.data_construction.modules.profile_selector import (
     FIELD_SELECTION_SYSTEM_PROMPT,
     StudentModelFieldSelection,
 )
-from tau2.data_construction.query_generator import StudentQueryGenerator
-from tau2.data_construction.student_constructor import (
+from tau2.data_construction.modules.query_generator import StudentQueryGenerator
+from tau2.data_construction.modules.student_constructor import (
     ConstructedStudent,
     construct_students,
     knowledge_points_from_environment,
     write_students_to_environment,
-)
-from tau2.data_construction.traits import (
-    LearningTraits,
-    TraitCatalog,
-    load_trait_catalog,
 )
 
 __all__ = [
@@ -53,9 +64,11 @@ __all__ = [
     "EDUCATION_REQUEST_ADAPTER",
     "EducationDataGenerator",
     "EducationDataRequest",
+    "EducationTaskCatalog",
     "FIELD_SELECTION_SYSTEM_PROMPT",
     "FORMAL_SCENARIOS",
     "LearningTraits",
+    "KnowledgeCatalog",
     "SolveRequest",
     "StudentAnswerGenerator",
     "StudentQueryGenerator",
@@ -63,6 +76,8 @@ __all__ = [
     "StudentModelFieldSelection",
     "TraitCatalog",
     "load_ability_catalog",
+    "load_education_task_catalog",
+    "load_knowledge_catalog",
     "load_trait_catalog",
     "construct_students",
     "build_formal_requests",

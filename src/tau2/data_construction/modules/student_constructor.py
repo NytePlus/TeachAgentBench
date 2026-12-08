@@ -11,14 +11,15 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .education_models import LearnerProfile
-from .traits import (
+from ..domains.knowledge import load_knowledge_catalog
+from ..domains.traits import (
     REPRESENTATION_ORIENTATIONS,
     SEARCH_STRATEGIES,
     GlobalTraits,
     LearningTraits,
     PrioritizedTraits,
 )
+from .education_models import LearnerProfile
 
 
 class ConstructedStudent(BaseModel):
@@ -46,6 +47,7 @@ def knowledge_points_from_environment(database: dict[str, Any]) -> list[str]:
     }
     if not points:
         raise ValueError("Environment database contains no question knowledge points")
+    load_knowledge_catalog().validate_names(points)
     return sorted(points)
 
 

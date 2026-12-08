@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from .traits import LearningTraits
+from ..domains.traits import LearningTraits
 
 
 class SolveRequest(BaseModel):

@@ -13,7 +13,10 @@ from tau2.data_construction import (
     save_failure_to_dataset,
     save_generation_to_dataset,
 )
-from tau2.data_construction.questions import CanvasQuestionBank, LocalQuestionBank
+from tau2.data_construction.modules.questions import (
+    CanvasQuestionBank,
+    LocalQuestionBank,
+)
 
 DATASET_ROOT = Path("data/constructions")
 

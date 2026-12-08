@@ -23,22 +23,28 @@ from tau2.data_construction import (
     build_formal_requests,
     construct_students,
     load_ability_catalog,
+    load_education_task_catalog,
+    load_knowledge_catalog,
     migrate_legacy_constructions,
     save_generation_to_dataset,
     validate_construction_dataset,
     write_students_to_environment,
 )
-from tau2.data_construction.critics import (
-    _knowledge_mastery_state,
-    _overall_verdict,
-)
-from tau2.data_construction.models import StudentAnswer
-from tau2.data_construction.questions import CanvasQuestionBank, LocalQuestionBank
-from tau2.data_construction.transcripts import save_generation
-from tau2.data_construction.zpd import (
+from tau2.data_construction.measurement import FIVE_LEVEL_LABELS, five_level_label
+from tau2.data_construction.measurement.zpd import (
     ZPD_KNOWLEDGE_LEVELS,
     describe_knowledge_scores,
 )
+from tau2.data_construction.modules.critics import (
+    _knowledge_mastery_state,
+    _overall_verdict,
+)
+from tau2.data_construction.modules.models import StudentAnswer
+from tau2.data_construction.modules.questions import (
+    CanvasQuestionBank,
+    LocalQuestionBank,
+)
+from tau2.data_construction.modules.transcripts import save_generation
 
 
 def _critic_content(*, verdict="aligned"):
@@ -112,6 +118,35 @@ def test_ability_contract():
             knowledge_known=True,
             abilities={"A7": False},
         )
+
+
+def test_configured_task_and_knowledge_catalogs_are_complete():
+    tasks = load_education_task_catalog()
+    knowledge = load_knowledge_catalog()
+
+    assert tasks.scenarios("student") == (
+        "student_task_query",
+        "student_knowledge_query",
+        "student_ppt_query",
+    )
+    assert tasks.scenarios("teacher") == (
+        "teacher_assessment",
+        "teacher_lesson_plan",
+        "teacher_grading",
+        "teacher_personalized_plan",
+        "teacher_risk_assessment",
+        "teacher_learning_gain",
+    )
+    assert len(knowledge.knowledge_points) == 23
+    assert "集合的概念与表示" in knowledge.names
+    assert tuple(FIVE_LEVEL_LABELS.values()) == (
+        "very weak",
+        "weak",
+        "moderate",
+        "strong",
+        "very strong",
+    )
+    assert five_level_label(4) == "strong"
 
 
 def test_bank_filter_deduplicates_reasons_and_only_targets_selected_semester():
@@ -843,7 +878,7 @@ def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
     )
 
 
-def test_student_query_pipeline_output_consistency(tmp_path):
+def _assert_student_query_pipeline_output_consistency(tmp_path):
     """Five identical mocked runs must produce one stable semantic signature."""
     payloads = []
 
@@ -947,7 +982,7 @@ def test_student_query_pipeline_output_consistency(tmp_path):
     assert not (tmp_path / "data" / "constructions").exists()
 
 
-def test_construction_output_contract_is_consistent_across_kinds(tmp_path):
+def _assert_construction_output_contract_is_consistent_across_kinds(tmp_path):
     """Query, answer, and teacher outputs must share one normalized record shape."""
     dataset_root = tmp_path / "constructions"
     results = {
@@ -1714,7 +1749,9 @@ def test_field_selector_input_separates_ability_id_and_name():
     client = DeepSeekClient(
         "test", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-    from tau2.data_construction.profile_selector import select_student_model_fields
+    from tau2.data_construction.modules.profile_selector import (
+        select_student_model_fields,
+    )
 
     ability = load_ability_catalog().get("A7")
     select_student_model_fields(

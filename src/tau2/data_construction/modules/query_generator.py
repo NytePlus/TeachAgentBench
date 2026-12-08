@@ -2,13 +2,14 @@
 
 import textwrap
 
-from .abilities import ability_score_label, load_ability_catalog
+from ..domains.abilities import load_ability_catalog
+from ..domains.traits import render_learning_traits
+from ..measurement.ordinal import five_level_label
+from ..measurement.zpd import describe_knowledge_scores
 from .critics import critique_student_query
 from .models import StudentQueryRequest
 from .profile_selector import select_student_model_fields
 from .records import build_generation_record
-from .traits import render_learning_traits
-from .zpd import describe_knowledge_scores
 
 
 def _knowledge_block(profile: list[dict]) -> str:
@@ -41,7 +42,7 @@ def render_student_query_scenario(
     """Render scored state in the same scenario-shaped form used by tau2 users."""
     abilities = "\n".join(
         (
-            f"{item['id']} {item['name']}: {ability_score_label(item['score'])}\n"
+            f"{item['id']} {item['name']}: {five_level_label(item['score'])}\n"
             f"    Description: {item['description']}"
         )
         for item in ability_profile
