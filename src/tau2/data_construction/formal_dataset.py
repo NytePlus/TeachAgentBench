@@ -23,11 +23,18 @@ FORMAL_SCENARIOS = (
 
 def _questions(database: dict[str, Any]) -> list[dict[str, Any]]:
     questions = []
+    rejected_reasons = {
+        "answer_missing",
+        "image_asset_missing",
+        "choice_options_missing",
+    }
     for quiz in database.get("quiz_records", {}).values():
         for question in quiz.get("questions", []):
             if not str(question.get("text") or "").strip():
                 continue
-            if question.get("assets"):
+            if question.get("assets") or rejected_reasons.intersection(
+                question.get("review_reasons") or []
+            ):
                 continue
             item = deepcopy(question)
             item["course_id"] = quiz.get("course_id")

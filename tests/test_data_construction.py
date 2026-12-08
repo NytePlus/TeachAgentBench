@@ -6,6 +6,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from scripts.filter_shanghai_algebra_bank import rejected_questions
 from tau2.data_construction import (
     DEFAULT_DATA_CONSTRUCTION_MODEL,
     EDUCATION_REQUEST_ADAPTER,
@@ -111,6 +112,36 @@ def test_ability_contract():
             knowledge_known=True,
             abilities={"A7": False},
         )
+
+
+def test_bank_filter_deduplicates_reasons_and_only_targets_selected_semester():
+    rows = [
+        {
+            "id": "overlap",
+            "curriculum_semester_shanghai": "高一上（沪教必修一）",
+            "answer": "",
+            "has_image": True,
+            "type": "single",
+            "options": [],
+        },
+        {
+            "id": "other-semester",
+            "curriculum_semester_shanghai": "高一下（沪教必修二）",
+            "answer": "",
+            "has_image": True,
+            "type": "single",
+            "options": [],
+        },
+    ]
+
+    rejected, counts = rejected_questions(rows, "高一上（沪教必修一）")
+
+    assert rejected == {"overlap"}
+    assert counts == {
+        "answer_missing": 1,
+        "image_asset_missing": 1,
+        "choice_options_missing": 1,
+    }
 
 
 def test_data_construction_default_model():
