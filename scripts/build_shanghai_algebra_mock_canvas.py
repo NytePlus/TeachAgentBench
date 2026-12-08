@@ -168,6 +168,9 @@ def correct_choice(question: dict[str, Any], choices: dict[str, str]) -> str | N
 
 def convert_question(question: dict[str, Any], quiz_id: str) -> dict[str, Any]:
     """Convert one source question while preserving provenance metadata."""
+    answer = question.get("answer")
+    if not str(answer or "").strip():
+        raise ValueError(f"Question has no reference answer: {question.get('id')}")
     canonical, source_labels = normalized_knowledge(question)
     choices = {
         str(item["key"]): str(item["content"])
@@ -175,7 +178,6 @@ def convert_question(question: dict[str, Any], quiz_id: str) -> dict[str, Any]:
         if item.get("key") and item.get("content") is not None
     }
     source_id = str(question["id"])
-    answer = question.get("answer")
     analysis = question.get("analysis")
     review_reasons = ["source_score_missing"]
     if question.get("has_image"):

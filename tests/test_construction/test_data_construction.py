@@ -6,6 +6,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from scripts.build_shanghai_algebra_mock_canvas import convert_question
 from scripts.filter_shanghai_algebra_bank import rejected_questions
 from tau2.data_construction import (
     DEFAULT_DATA_CONSTRUCTION_MODEL,
@@ -200,6 +201,21 @@ def test_single_correct_choice_normalizes_only_unambiguous_answers(answer, expec
     ]
 
     assert single_correct_choice(answer, options) == expected
+
+
+@pytest.mark.parametrize("question_type", ["fill", "answer"])
+def test_canvas_conversion_rejects_unanswered_non_choice_questions(question_type):
+    question = {
+        "id": f"missing-answer-{question_type}",
+        "type": question_type,
+        "stem": "题目",
+        "answer": "",
+        "options": [],
+        "knowledge_l2": [{"l1": "集合与逻辑", "l2": "集合的概念与表示"}],
+    }
+
+    with pytest.raises(ValueError, match="has no reference answer"):
+        convert_question(question, "quiz-1")
 
 
 def test_data_construction_default_model():
