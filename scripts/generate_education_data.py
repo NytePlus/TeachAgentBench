@@ -10,48 +10,46 @@ from tau2.data_construction import (
     DeepSeekClient,
     EducationDataGenerator,
     load_ability_catalog,
+    save_failure_to_dataset,
+    save_generation_to_dataset,
 )
-from tau2.data_construction.transcripts import save_generation
+
+DATASET_ROOT = Path("data/constructions")
 
 
 def main():
     """Validate one discriminated request and save all audited artifacts."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--record-id",
+        required=True,
+        help="Unique candidate ID; output is packaged under data/constructions",
+    )
     parser.add_argument("--abilities", type=Path)
     parser.add_argument("--model", default=DEFAULT_DATA_CONSTRUCTION_MODEL)
     args = parser.parse_args()
-    if args.output.suffix == ".txt":
-        parser.error("--output must name a JSON file, not a TXT file")
-    targets = [
-        args.output,
-        args.output.with_suffix(".txt"),
-        args.output.with_suffix(".critics.txt"),
-    ]
-    if any(path.exists() for path in targets):
-        parser.error("Output already exists; use a new path")
     request = EDUCATION_REQUEST_ADAPTER.validate_json(args.request.read_text())
     client = DeepSeekClient(model=args.model)
     generator = EducationDataGenerator(
         client=client,
         catalog=load_ability_catalog(args.abilities),
     )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     try:
         result = generator.generate(request)
     except Exception as exc:
-        save_generation(
+        save_failure_to_dataset(
             {
                 "status": "failed",
                 "error_type": type(exc).__name__,
                 "request": request.model_dump(),
                 "api_calls": client.calls,
             },
-            args.output,
+            DATASET_ROOT,
+            args.record_id,
         )
         raise
-    save_generation(result, args.output)
+    save_generation_to_dataset(result, DATASET_ROOT, args.record_id)
     print(
         result["query"]
         if "query" in result

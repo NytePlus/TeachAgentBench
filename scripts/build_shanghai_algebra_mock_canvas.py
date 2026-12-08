@@ -19,6 +19,8 @@ DEFAULT_SOURCE = Path(
     "data/上海高考数学考纲调研与代数题库/"
     "02_高考数学代数题库（12898题）/algebra_questions_full.jsonl"
 )
+DEFAULT_OUTPUT = Path("data/constructions/fixtures/mock_lms/environment_db.json")
+DEFAULT_REPORT = Path("data/constructions/fixtures/mock_lms/conversion-report.json")
 
 # Values are course-standard/report names, not Canvas identifiers. Several
 # finer-grained bank labels intentionally map to one syllabus knowledge point.
@@ -341,8 +343,8 @@ def parse_args() -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--report", type=Path)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--curriculum", choices=("shanghai", "pep"), default="shanghai")
     parser.add_argument(
         "--semester",
@@ -362,8 +364,7 @@ def main() -> None:
     )
     report = build_report(rows, database, curriculum=args.curriculum)
     write_json(args.output, database)
-    if args.report:
-        write_json(args.report, report)
+    write_json(args.report, report)
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 

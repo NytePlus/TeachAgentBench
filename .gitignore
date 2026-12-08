@@ -10,6 +10,7 @@ dump.rdb
 *.rdg
 logs/
 data/simulations/*
+data/constructions/*
 data/exp/
 data/datasets/
 data/models/

@@ -6,6 +6,13 @@ from tau2.data_construction.client import (
     DEFAULT_DATA_CONSTRUCTION_MODEL,
     DeepSeekClient,
 )
+from tau2.data_construction.construction_dataset import (
+    ConstructionRecord,
+    migrate_legacy_constructions,
+    save_failure_to_dataset,
+    save_generation_to_dataset,
+    validate_construction_dataset,
+)
 from tau2.data_construction.critics import CriticResult
 from tau2.data_construction.education_generator import EducationDataGenerator
 from tau2.data_construction.education_models import (
@@ -29,6 +36,7 @@ __all__ = [
     "DEFAULT_DATA_CONSTRUCTION_MODEL",
     "DeepSeekClient",
     "CriticResult",
+    "ConstructionRecord",
     "EDUCATION_REQUEST_ADAPTER",
     "EducationDataGenerator",
     "EducationDataRequest",
@@ -42,4 +50,8 @@ __all__ = [
     "TraitCatalog",
     "load_ability_catalog",
     "load_trait_catalog",
+    "migrate_legacy_constructions",
+    "save_failure_to_dataset",
+    "save_generation_to_dataset",
+    "validate_construction_dataset",
 ]

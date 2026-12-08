@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "data/tau2/domains/edu_agent"
-OUTPUT = ROOT / "data/simulations"
+OUTPUT = ROOT / "data/constructions/artifacts/canvas-runtime"
 
 
 def canvas_path(path: Path, host_root: Path, container_root: str) -> str:

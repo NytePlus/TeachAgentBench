@@ -19,6 +19,9 @@ from tau2.data_construction import (
     StudentQueryGenerator,
     StudentQueryRequest,
     load_ability_catalog,
+    migrate_legacy_constructions,
+    save_generation_to_dataset,
+    validate_construction_dataset,
 )
 from tau2.data_construction.critics import (
     _knowledge_mastery_state,
@@ -639,6 +642,112 @@ def test_save_generation_writes_separate_critic_transcript(tmp_path):
     assert "[trait]" in critic_text
     with pytest.raises(FileExistsError):
         save_generation(result, output)
+
+
+def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
+    result = {
+        "schema_version": "1.4",
+        "created_at": "2026-12-08T00:00:00+00:00",
+        "request": {
+            "scenario": "student_task_query",
+            "task": "判断一个关系是否为等价关系",
+            "knowledge_scores": {"等价关系": 2},
+            "ability_scores": {"A7": 1},
+            "learning_traits": {"category": "test"},
+        },
+        "query": "老师，我不确定传递性有没有检查完整。",
+        "critics": {
+            "overall_verdict": "aligned",
+            "knowledge": {
+                "verdict": "aligned",
+                "rationale": "体现了尚未掌握。",
+                "evidence": ["不确定"],
+                "mismatches": [],
+            },
+        },
+        "api_calls": [],
+    }
+
+    record = save_generation_to_dataset(result, tmp_path, "query-001")
+
+    assert record.id == "query-001"
+    assert record.kind == "student_query"
+    assert record.task == "判断一个关系是否为等价关系"
+    assert (tmp_path / "manifest.json").exists()
+    assert (tmp_path / "schemas/construction-record.schema.json").exists()
+    assert (tmp_path / "artifacts/generations/query-001/result.json").exists()
+    records = json.loads((tmp_path / "tasks/student_queries.json").read_text())
+    assert records == [record.model_dump()]
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["collections"]["student_queries"]["num_records"] == 1
+    assert manifest["fixtures"] == {}
+    assert validate_construction_dataset(tmp_path) == {
+        "collections": 1,
+        "records": 1,
+        "fixtures": 0,
+    }
+    with pytest.raises(FileExistsError):
+        save_generation_to_dataset(result, tmp_path, "query-001")
+
+    records[0]["output"]["query"] = "tampered"
+    (tmp_path / "tasks/student_queries.json").write_text(json.dumps(records))
+    with pytest.raises(ValueError, match="hash mismatch"):
+        validate_construction_dataset(tmp_path)
+
+
+def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
+    legacy_queries = tmp_path / "data-construction"
+    legacy_answers = tmp_path / "student-construction-20261202"
+    fixture = legacy_queries / "shanghai-algebra-mock-canvas-gaoyi1"
+    fixture.mkdir(parents=True)
+    legacy_answers.mkdir()
+    (fixture / "environment_db.json").write_text('{"courses": {}}\n')
+    (fixture / "conversion-report.json").write_text('{"questions": 2}\n')
+    (legacy_queries / "batch.json").write_text(
+        json.dumps(
+            {
+                "started_at": "2026-12-05T00:00:00+00:00",
+                "results": [
+                    {
+                        "status": "success",
+                        "task_id": "S0-01",
+                        "randomized_request": {
+                            "scenario": "student_task_query",
+                            "task": "题目",
+                        },
+                        "query": "老师，这一步怎么做？",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        )
+    )
+    (legacy_answers / "result.json").write_text(
+        json.dumps(
+            {
+                "created_at": "2026-12-02T00:00:00+00:00",
+                "request": {"question_id": "q1"},
+                "question": {"id": "q1", "text": "题目正文"},
+                "answer": "错误答案",
+            },
+            ensure_ascii=False,
+        )
+    )
+
+    summary = migrate_legacy_constructions(tmp_path)
+
+    assert summary["migrated_records"] == 2
+    assert not legacy_queries.exists()
+    assert not legacy_answers.exists()
+    assert (tmp_path / "artifacts/legacy/data-construction/batch.json").exists()
+    assert (tmp_path / "fixtures/mock_lms/environment_db.json").exists()
+    queries = json.loads((tmp_path / "tasks/student_queries.json").read_text())
+    answers = json.loads((tmp_path / "tasks/student_answers.json").read_text())
+    assert queries[0]["source_task_id"] == "S0-01"
+    assert answers[0]["output"] == {"answer": "错误答案"}
+    assert answers[0]["task"] == {"id": "q1", "text": "题目正文"}
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["fixtures"]["mock_lms"] == ("fixtures/mock_lms/environment_db.json")
 
 
 def _learner_payload():
