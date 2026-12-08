@@ -429,10 +429,30 @@ def _legacy_candidates(payload: Any) -> list[tuple[dict[str, Any], str | None]]:
     return []
 
 
+def _prune_source_task_prefixes(root: Path, prefixes: tuple[str, ...]) -> int:
+    """Remove normalized records sourced from benchmark stages no longer retained."""
+    removed = 0
+    for path in sorted((root / "tasks").glob("*.json")):
+        records = json.loads(path.read_text(encoding="utf-8"))
+        kept = [
+            record
+            for record in records
+            if not (
+                record.get("source_task_id")
+                and record["source_task_id"].startswith(prefixes)
+            )
+        ]
+        removed += len(records) - len(kept)
+        if kept != records:
+            _atomic_write(path, _json_bytes(kept))
+    return removed
+
+
 def migrate_legacy_constructions(root: Path) -> dict[str, int]:
     """Move loose historical outputs under artifacts and normalize usable samples."""
     root = Path(root)
     ensure_dataset_layout(root)
+    pruned = _prune_source_task_prefixes(root, ("S0-",))
     legacy_root = root / "artifacts" / "legacy"
     source_names = ["data-construction", "student-construction-20261202"]
     moved = []
@@ -475,6 +495,9 @@ def migrate_legacy_constructions(root: Path) -> dict[str, int]:
                 continue
             relative = path.relative_to(root)
             for index, (candidate, source_task_id) in enumerate(candidates):
+                if source_task_id and source_task_id.startswith("S0-"):
+                    skipped += 1
+                    continue
                 record_id = _legacy_record_id(
                     relative, index if len(candidates) > 1 else None
                 )
@@ -518,6 +541,7 @@ def migrate_legacy_constructions(root: Path) -> dict[str, int]:
     return {
         "migrated_records": migrated,
         "updated_records": updated,
+        "pruned_records": pruned,
         "skipped_json_files": skipped,
         "collections": len(manifest.collections),
     }

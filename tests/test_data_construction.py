@@ -710,13 +710,22 @@ def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
                 "results": [
                     {
                         "status": "success",
-                        "task_id": "S0-01",
+                        "task_id": "AD-01",
                         "randomized_request": {
                             "scenario": "student_task_query",
                             "task": "题目",
                         },
                         "query": "老师，这一步怎么做？",
-                    }
+                    },
+                    {
+                        "status": "success",
+                        "task_id": "S0-01",
+                        "randomized_request": {
+                            "scenario": "student_task_query",
+                            "task": "已删除的 Stage 0 题目",
+                        },
+                        "query": "这条记录不应进入候选集合。",
+                    },
                 ],
             },
             ensure_ascii=False,
@@ -737,17 +746,31 @@ def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
     summary = migrate_legacy_constructions(tmp_path)
 
     assert summary["migrated_records"] == 2
+    assert summary["pruned_records"] == 0
     assert not legacy_queries.exists()
     assert not legacy_answers.exists()
     assert (tmp_path / "artifacts/legacy/data-construction/batch.json").exists()
     assert (tmp_path / "fixtures/mock_lms/environment_db.json").exists()
     queries = json.loads((tmp_path / "tasks/student_queries.json").read_text())
     answers = json.loads((tmp_path / "tasks/student_answers.json").read_text())
-    assert queries[0]["source_task_id"] == "S0-01"
+    assert queries[0]["source_task_id"] == "AD-01"
     assert answers[0]["output"] == {"answer": "错误答案"}
     assert answers[0]["task"] == {"id": "q1", "text": "题目正文"}
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert manifest["fixtures"]["mock_lms"] == ("fixtures/mock_lms/environment_db.json")
+
+    removed_stage_record = dict(queries[0])
+    removed_stage_record["id"] = "legacy-stage0-record"
+    removed_stage_record["source_task_id"] = "S0-99"
+    (tmp_path / "tasks/student_queries.json").write_text(
+        json.dumps([*queries, removed_stage_record], ensure_ascii=False)
+    )
+    rerun = migrate_legacy_constructions(tmp_path)
+    assert rerun["pruned_records"] == 1
+    remaining = json.loads((tmp_path / "tasks/student_queries.json").read_text())
+    assert all(
+        not (item.get("source_task_id") or "").startswith("S0-") for item in remaining
+    )
 
 
 def test_student_query_pipeline_output_consistency(tmp_path):
