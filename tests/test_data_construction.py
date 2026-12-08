@@ -750,6 +750,177 @@ def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
     assert manifest["fixtures"]["mock_lms"] == ("fixtures/mock_lms/environment_db.json")
 
 
+def test_student_query_pipeline_output_consistency(tmp_path):
+    """Five identical mocked runs must produce one stable semantic signature."""
+    payloads = []
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        payloads.append(body)
+        system = body["messages"][0]["content"]
+        if "student-model field selector" in system:
+            content = _field_selection_content(knowledge=["等价关系"], abilities=["A7"])
+        elif "response_format" in body:
+            content = _critic_content()
+        else:
+            content = "老师，我不确定传递性是否检查完整，能提示我下一步吗？"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
+            },
+        )
+
+    request = StudentQueryRequest(
+        knowledge_scores={"等价关系": 2, "集合划分": 1},
+        ability_scores={"A1": 4, "A7": 1},
+        learning_traits=_learning_traits_payload(),
+        task="判断一个关系是否为等价关系，并写出对应的集合划分",
+        language="zh",
+    )
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    generator = StudentQueryGenerator(client)
+    dataset_root = tmp_path / "constructions"
+    stable_results = []
+    critic_signatures = []
+
+    for run_index in range(5):
+        result = generator.generate(request)
+        record = save_generation_to_dataset(
+            result, dataset_root, f"consistency-run-{run_index + 1}"
+        )
+        stable_results.append(
+            {
+                "request": result["request"],
+                "field_selection": result["field_selection"],
+                "query": result["query"],
+                "knowledge_profile": result["knowledge_profile"],
+                "ability_profile": result["ability_profile"],
+                "critics": result["critics"],
+                "normalized_kind": record.kind,
+                "normalized_scenario": record.scenario,
+                "normalized_task": record.task,
+            }
+        )
+        critic_signatures.append(
+            {
+                name: judgment["verdict"]
+                for name, judgment in result["critics"].items()
+                if name != "overall_verdict"
+            }
+            | {"overall_verdict": result["critics"]["overall_verdict"]}
+        )
+
+    first = stable_results[0]
+    exact_matches = sum(item == first for item in stable_results)
+    first_critic_signature = critic_signatures[0]
+    critic_matches = sum(item == first_critic_signature for item in critic_signatures)
+    validation = validate_construction_dataset(dataset_root)
+    report = {
+        "method": {
+            "runs": 5,
+            "transport": "httpx.MockTransport",
+            "live_api": False,
+            "pipeline": [
+                "field_selection",
+                "query_generation",
+                "knowledge_critic",
+                "ability_critic",
+                "trait_critic",
+                "dataset_packaging",
+            ],
+            "volatile_fields_excluded": ["created_at", "record_id", "audit_paths"],
+        },
+        "result": {
+            "exact_semantic_matches_to_first": exact_matches,
+            "critic_signature_matches_to_first": critic_matches,
+            "dataset_validation": validation,
+            "api_calls": len(payloads),
+        },
+        "critic_signatures": critic_signatures,
+    }
+    report_path = tmp_path / "consistency-evaluation.json"
+    report_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    assert exact_matches == 5
+    assert critic_matches == 5
+    assert len(payloads) == 25
+    assert validation == {"collections": 1, "records": 5, "fixtures": 0}
+    assert report_path.exists()
+    assert not (tmp_path / "data" / "constructions").exists()
+
+
+def test_construction_output_contract_is_consistent_across_kinds(tmp_path):
+    """Query, answer, and teacher outputs must share one normalized record shape."""
+    dataset_root = tmp_path / "constructions"
+    results = {
+        "query-001": {
+            "created_at": "2026-12-08T00:00:00+00:00",
+            "request": {
+                "scenario": "student_task_query",
+                "task": "判断关系是否为等价关系",
+            },
+            "query": "老师，我应该怎样检查传递性？",
+            "api_calls": [],
+        },
+        "answer-001": {
+            "created_at": "2026-12-08T00:00:00+00:00",
+            "request": {"question_id": "q1"},
+            "question": {"id": "q1", "text": "求解方程"},
+            "answer": "学生的错误解答",
+            "api_calls": [],
+        },
+        "teacher-001": {
+            "created_at": "2026-12-08T00:00:00+00:00",
+            "request": {
+                "scenario": "teacher_lesson_plan",
+                "topic": "等价关系",
+            },
+            "artifact": {"title": "等价关系教案"},
+            "api_calls": [],
+        },
+    }
+    for record_id, result in results.items():
+        save_generation_to_dataset(result, dataset_root, record_id)
+
+    records = []
+    for path in sorted((dataset_root / "tasks").glob("*.json")):
+        records.extend(json.loads(path.read_text(encoding="utf-8")))
+    key_signatures = [sorted(record) for record in records]
+    validation = validate_construction_dataset(dataset_root)
+    report = {
+        "method": {
+            "record_kinds": [
+                "student_query",
+                "student_answer",
+                "teacher_artifact",
+            ],
+            "comparison": "exact normalized top-level key set",
+            "live_api": False,
+        },
+        "result": {
+            "all_key_signatures_equal": all(
+                signature == key_signatures[0] for signature in key_signatures
+            ),
+            "record_keys": key_signatures[0],
+            "dataset_validation": validation,
+        },
+    }
+    report_path = tmp_path / "output-contract-evaluation.json"
+    report_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    assert len(records) == 3
+    assert report["result"]["all_key_signatures_equal"]
+    assert validation == {"collections": 3, "records": 3, "fixtures": 0}
+    assert report_path.exists()
+
+
 def _learner_payload():
     return {
         "learner_id": "student-1",
