@@ -9,7 +9,6 @@ from tau2.utils.utils import DATA_DIR
 EDU_AGENT_DATA_DIR = dataset_root()
 EDU_AGENT_DB_PATH = EDU_AGENT_DATA_DIR / "fixtures" / "mock_lms" / "environment_db.json"
 EDU_AGENT_POLICY_PATH = EDU_AGENT_DATA_DIR / "policies" / "teacher.md"
-EDU_AGENT_S0_POLICY_PATH = EDU_AGENT_DATA_DIR / "policies" / "situated_tutoring.md"
 EDU_AGENT_TASK_SET_PATH = (
     EDU_AGENT_DATA_DIR / "tasks" / "stage2_teaching_workflows.json"
 )

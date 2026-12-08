@@ -5,7 +5,7 @@ from tau2.data_model.simulation import RewardInfo, SimulationRun, TerminationRea
 from tau2.data_model.tasks import RewardType, Task
 from tau2.orchestrator.modes import CommunicationMode
 
-EDUCATION_DOMAINS = frozenset({"tutoring", "canvas_tutoring", "edu_agent"})
+EDUCATION_DOMAINS = frozenset({"canvas_tutoring", "edu_agent"})
 
 
 def evaluate_teacharena(

@@ -30,20 +30,17 @@ def test_unknown_split_does_not_silently_use_all_tasks():
 
 
 @pytest.mark.parametrize("stage", STAGES)
-def test_all_stages_build_native_orchestrator_without_provider_calls(stage):
+def test_stage2_builds_native_orchestrator_without_provider_calls(stage):
     config = TextRunConfig(
-        domain="tutoring" if stage == STAGES[0] else "edu_agent",
+        domain="edu_agent",
         task_set_name=stage,
-        user="teachagent_student" if stage == STAGES[0] else "user_simulator",
+        user="user_simulator",
         llm_user="dashscope/qwen-max",
         max_concurrency=1,
     )
     task = load_tasks(stage)[0]
     orchestrator = build_text_orchestrator(config, task)
     assert orchestrator is not None
-    if stage == STAGES[0]:
-        assert "Student model:" in orchestrator.user.instructions
-        assert orchestrator.user.llm == "dashscope/qwen-max"
 
 
 def test_combined_tools_share_updated_state_and_fresh_runs_are_isolated():

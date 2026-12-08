@@ -355,13 +355,14 @@ try:
     # TeachAgentBench additions: imports remain in the tau2 namespace.
     from tau2.domains.canvas_tutoring import environment as canvas_tutoring_domain
     from tau2.domains.edu_agent import environment as edu_agent_domain
-    from tau2.domains.edu_agent.dataset import load_tasks as load_education_tasks
-    from tau2.domains.tutoring import environment as tutoring_domain
-    from tau2.user.teachagent_student import TeachAgentStudent
+    from tau2.domains.edu_agent.dataset import (
+        STAGES as education_stages,
+    )
+    from tau2.domains.edu_agent.dataset import (
+        load_tasks as load_education_tasks,
+    )
 
-    registry.register_user(TeachAgentStudent, "teachagent_student")
     for domain_name, module in (
-        ("tutoring", tutoring_domain),
         ("canvas_tutoring", canvas_tutoring_domain),
         ("edu_agent", edu_agent_domain),
     ):
@@ -369,11 +370,7 @@ try:
         registry.register_tasks(
             module.get_tasks, domain_name, get_task_splits=module.get_tasks_split
         )
-    for stage_name in (
-        "stage0_situated_tutoring",
-        "stage1_pedagogical_judgment",
-        "stage2_teaching_workflows",
-    ):
+    for stage_name in education_stages:
         registry.register_tasks(
             lambda task_split_name=None, stage=stage_name: load_education_tasks(
                 stage, task_split_name

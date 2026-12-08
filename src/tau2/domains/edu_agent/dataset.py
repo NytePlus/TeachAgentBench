@@ -11,11 +11,7 @@ from typing import Optional
 from tau2.data_model.tasks import Task
 from tau2.utils import DATA_DIR
 
-STAGES = (
-    "stage0_situated_tutoring",
-    "stage1_pedagogical_judgment",
-    "stage2_teaching_workflows",
-)
+STAGES = ("stage2_teaching_workflows",)
 DEFAULT_REPO_ID = "NytePlus/TeachAgentBench"
 
 
@@ -51,7 +47,7 @@ def load_manifest(root: Optional[Path] = None) -> dict:
     if not manifest.get("dataset_version"):
         raise ValueError("Dataset manifest requires dataset_version")
     if set(manifest.get("stages", {})) != set(STAGES):
-        raise ValueError("Dataset manifest must declare all three stages")
+        raise ValueError("Dataset manifest must declare only stage2_teaching_workflows")
     return manifest
 
 
@@ -102,14 +98,10 @@ def validate_dataset(root: Optional[Path] = None) -> dict[str, int]:
         counts[stage] = len(load_tasks(stage, root=root))
     _read_json(root / "fixtures/mock_lms/environment_db.json")
     _read_json(root / "fixtures/canvas/seed_manifest.json")
-    for name in ("teacher.md", "situated_tutoring.md"):
+    for name in ("teacher.md",):
         if not (root / "policies" / name).read_text(encoding="utf-8").strip():
             raise ValueError(f"Empty policy: {name}")
-    for name in (
-        "content_quality_evaluation_prompt_v2.md",
-        "tutor_evaluation_nl_assertions_final_v2.md",
-        "tutor_turn_dense_reward_final_v2.md",
-    ):
+    for name in ("content_quality_evaluation_prompt_v2.md",):
         if not (root / "skills" / name).is_file():
             raise FileNotFoundError(f"Missing rubric: {name}")
     return counts
