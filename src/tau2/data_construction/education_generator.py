@@ -98,9 +98,10 @@ def _render_fields(data: dict, indent: int = 4) -> str:
 class EducationDataGenerator:
     """Generate every supported teacher artifact or student opening-query scenario."""
 
-    def __init__(self, client, catalog=None):
+    def __init__(self, client, catalog=None, *, run_critics: bool = True):
         self.client = client
         self.catalog = catalog or load_ability_catalog()
+        self.run_critics = run_critics
 
     def _profiles(self, states, language: str) -> list[dict]:
         profiles = []
@@ -121,7 +122,11 @@ class EducationDataGenerator:
                 )
             profiles.append(
                 {
-                    "learner_id": getattr(state, "learner_id", "student"),
+                    "learner_id": getattr(
+                        state,
+                        "learner_id",
+                        getattr(state, "student_id", None) or "student",
+                    ),
                     "trait_profile": (
                         render_learning_traits(state.learning_traits, language)
                         if state.learning_traits is not None
@@ -166,7 +171,7 @@ class EducationDataGenerator:
         return "\n\n".join(blocks)
 
     def _teacher_scenario(self, request, profiles: list[dict]) -> str:
-        data = request.model_dump(exclude={"learners", "before", "after"})
+        data = request.model_dump(exclude={"learners", "learner", "before", "after"})
         if isinstance(request, TeacherLearningGainRequest):
             states = ["Before state:", "After state:"]
             rendered = self._render_profiles(profiles).split("\n\n")
@@ -194,6 +199,8 @@ class EducationDataGenerator:
             states = [request.before, request.after]
         elif isinstance(request, TeacherRequestBase):
             states = request.learners
+        elif isinstance(request, TeacherGradingRequest):
+            states = [request.learner]
         else:
             states = []
         profiles = self._profiles(states, request.language) if states else []
@@ -216,11 +223,15 @@ class EducationDataGenerator:
             max_tokens=16384,
         )
         artifact = artifact_model.model_dump()
-        critics = critique_teacher_artifact(
-            self.client,
-            scenario=request.scenario,
-            requirements=scenario,
-            artifact=artifact,
+        critics = (
+            critique_teacher_artifact(
+                self.client,
+                scenario=request.scenario,
+                requirements=scenario,
+                artifact=artifact,
+            )
+            if self.run_critics
+            else None
         )
         return build_generation_record(
             request=request,
@@ -334,13 +345,17 @@ class EducationDataGenerator:
                 {"role": "user", "content": scenario},
             ]
         )
-        critics = critique_student_query(
-            self.client,
-            task=task,
-            query=query,
-            knowledge_profile=profile["knowledge_profile"],
-            ability_profile=profile["ability_profile"],
-            trait_profile=trait,
+        critics = (
+            critique_student_query(
+                self.client,
+                task=task,
+                query=query,
+                knowledge_profile=profile["knowledge_profile"],
+                ability_profile=profile["ability_profile"],
+                trait_profile=trait,
+            )
+            if self.run_critics
+            else None
         )
         return build_generation_record(
             request=request,

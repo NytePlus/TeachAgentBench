@@ -124,6 +124,7 @@ class TeacherGradingRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     scenario: Literal["teacher_grading"]
+    learner: LearnerProfile
     assignment: str = Field(min_length=1)
     student_submission: str = Field(min_length=1)
     reference_answer: str = Field(min_length=1)
@@ -176,6 +177,7 @@ class TeacherLearningGainRequest(BaseModel):
 class StudentRequestBase(ScoredState):
     """Shared state for student-authored opening queries."""
 
+    student_id: str | None = Field(default=None, min_length=1)
     learning_traits: LearningTraits
     language: Language = "zh"
 

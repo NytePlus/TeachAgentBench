@@ -139,6 +139,8 @@ def _kind_and_output(result: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
 def _student_model(result: dict[str, Any], request: dict[str, Any]) -> dict | None:
     if isinstance(result.get("learner_profile"), dict):
         return result["learner_profile"]
+    if isinstance(result.get("learner_profiles"), list):
+        return {"learner_profiles": result["learner_profiles"]}
     profile = {}
     for key in (
         "knowledge_scores",
@@ -161,6 +163,32 @@ def _student_model(result: dict[str, Any], request: dict[str, Any]) -> dict | No
         if source in result:
             profile[target] = result[source]
     return profile or None
+
+
+def refresh_normalized_records(root: Path) -> int:
+    """Rebuild normalized collection rows from their canonical audit results."""
+    root = Path(root)
+    refreshed = 0
+    for path in sorted((root / "tasks").glob("*.json")):
+        payloads = json.loads(path.read_text(encoding="utf-8"))
+        rebuilt = []
+        for payload in payloads:
+            existing = ConstructionRecord.model_validate(payload)
+            result_path = _resolve_inside(root, existing.audit.result)
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+            rebuilt.append(
+                normalize_generation(
+                    result,
+                    record_id=existing.id,
+                    audit=existing.audit,
+                    source_task_id=existing.source_task_id,
+                ).model_dump()
+            )
+            refreshed += 1
+        rebuilt.sort(key=lambda item: item["id"])
+        _atomic_write(path, _json_bytes(rebuilt))
+    rebuild_manifest(root)
+    return refreshed
 
 
 def _task_context(result: dict[str, Any], request: dict[str, Any]) -> Any | None:
@@ -328,6 +356,81 @@ def validate_construction_dataset(root: Path) -> dict[str, int]:
         "collections": len(manifest.collections),
         "records": record_count,
         "fixtures": len(manifest.fixtures),
+    }
+
+
+def promote_construction_dataset(
+    source: Path,
+    target: Path,
+    *,
+    dataset_version: str,
+) -> dict[str, int]:
+    """Promote validated candidates into the published dataset checkout.
+
+    The Stage 2 task collection remains untouched. Candidate collections, their
+    referenced audit files, schema, and Mock LMS fixture are copied into the
+    published package and declared by its root manifest.
+    """
+    source = Path(source).resolve()
+    target = Path(target).resolve()
+    summary = validate_construction_dataset(source)
+    target_manifest_path = target / "manifest.json"
+    if not target_manifest_path.is_file():
+        raise FileNotFoundError(f"Published manifest not found: {target_manifest_path}")
+    source_manifest = ConstructionManifest.model_validate_json(
+        (source / "manifest.json").read_text(encoding="utf-8")
+    )
+    target_manifest = json.loads(target_manifest_path.read_text(encoding="utf-8"))
+    if set(target_manifest.get("stages", {})) != {"stage2_teaching_workflows"}:
+        raise ValueError("Published target must retain only stage2_teaching_workflows")
+
+    published_collections = {}
+    audit_files = set()
+    for name, entry in source_manifest.collections.items():
+        source_collection = _resolve_inside(source, entry.path)
+        target_relative = f"tasks/{name}.json"
+        _atomic_write(target / target_relative, source_collection.read_bytes())
+        published_collections[name] = {
+            "path": target_relative,
+            "num_records": entry.num_records,
+            "sha256": entry.sha256,
+        }
+        for payload in json.loads(source_collection.read_text(encoding="utf-8")):
+            record = ConstructionRecord.model_validate(payload)
+            for relative in (
+                record.audit.result,
+                record.audit.conversation,
+                record.audit.critics,
+            ):
+                if relative:
+                    audit_files.add(relative)
+
+    for relative in sorted(audit_files):
+        source_file = _resolve_inside(source, relative)
+        if not source_file.is_file():
+            raise FileNotFoundError(f"Referenced audit file is missing: {relative}")
+        _atomic_write(target / relative, source_file.read_bytes())
+
+    for relative in (
+        "schemas/construction-record.schema.json",
+        "fixtures/mock_lms/environment_db.json",
+        "fixtures/mock_lms/conversion-report.json",
+    ):
+        source_file = source / relative
+        if source_file.is_file():
+            _atomic_write(target / relative, source_file.read_bytes())
+
+    target_manifest.update(
+        {
+            "dataset_version": dataset_version,
+            "generated_at": source_manifest.generated_at,
+            "collections": published_collections,
+        }
+    )
+    _atomic_write(target_manifest_path, _json_bytes(target_manifest))
+    return {
+        **summary,
+        "audit_files": len(audit_files),
     }
 
 

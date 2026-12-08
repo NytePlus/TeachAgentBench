@@ -1,5 +1,6 @@
 """Shared audited DeepSeek client for all data-construction generators."""
 
+import json
 import os
 
 import httpx
@@ -25,9 +26,28 @@ class DeepSeekClient:
 
     def complete(self, messages, schema=None, *, max_tokens=4096):
         """Validate output and reject truncated responses rather than using them."""
+        audited_messages = [dict(message) for message in messages]
+        if schema is not None:
+            contract = json.dumps(
+                schema.model_json_schema(), ensure_ascii=False, separators=(",", ":")
+            )
+            schema_instruction = (
+                "The following JSON Schema is authoritative. Use exactly its field "
+                "names and shapes, include every required field, omit every undeclared "
+                "field, and return no Markdown or prose outside the JSON object:\n"
+                + contract
+            )
+            if audited_messages and audited_messages[0].get("role") == "system":
+                audited_messages[0]["content"] = (
+                    audited_messages[0]["content"] + " " + schema_instruction
+                )
+            else:
+                audited_messages.insert(
+                    0, {"role": "system", "content": schema_instruction}
+                )
         payload = {
             "model": self.model,
-            "messages": messages,
+            "messages": audited_messages,
             "temperature": 0.7,
             "max_tokens": max_tokens,
             "thinking": {"type": "disabled"},

@@ -10,6 +10,7 @@ from tau2.data_construction import (
     DEFAULT_DATA_CONSTRUCTION_MODEL,
     EDUCATION_REQUEST_ADAPTER,
     FIELD_SELECTION_SYSTEM_PROMPT,
+    FORMAL_SCENARIOS,
     CriticResult,
     DeepSeekClient,
     EducationDataGenerator,
@@ -18,10 +19,13 @@ from tau2.data_construction import (
     StudentModelFieldSelection,
     StudentQueryGenerator,
     StudentQueryRequest,
+    build_formal_requests,
+    construct_students,
     load_ability_catalog,
     migrate_legacy_constructions,
     save_generation_to_dataset,
     validate_construction_dataset,
+    write_students_to_environment,
 )
 from tau2.data_construction.critics import (
     _knowledge_mastery_state,
@@ -113,6 +117,41 @@ def test_data_construction_default_model():
     client = DeepSeekClient("test")
     assert DEFAULT_DATA_CONSTRUCTION_MODEL == "deepseek-v4-pro"
     assert client.model == DEFAULT_DATA_CONSTRUCTION_MODEL
+
+
+def test_structured_client_sends_authoritative_json_schema():
+    payloads = []
+
+    def handler(request):
+        payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps(
+                                {"work": "推导过程", "final_answer": "答案"},
+                                ensure_ascii=False,
+                            )
+                        },
+                    }
+                ]
+            },
+        )
+
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    client.complete(
+        [{"role": "system", "content": "Return structured work."}], StudentAnswer
+    )
+
+    system = payloads[0]["messages"][0]["content"]
+    assert "JSON Schema is authoritative" in system
+    assert '"final_answer"' in system
+    assert payloads[0]["response_format"] == {"type": "json_object"}
 
 
 @pytest.mark.parametrize(
@@ -953,6 +992,85 @@ def _learner_payload():
     }
 
 
+def _minimal_gaoyi_environment():
+    return {
+        "students": {},
+        "sessions": {},
+        "assignments": {},
+        "enrollments": {},
+        "assignment_records": {},
+        "quiz_records": {
+            "quiz-1": {
+                "quiz_id": "quiz-1",
+                "course_id": "SH_G10_S1",
+                "title": "集合练习",
+                "questions": [
+                    {
+                        "question_id": "q-1",
+                        "text": "已知 A={1,2}，求 A 的子集个数。",
+                        "choices": {},
+                        "reference_answer": "4",
+                        "reference_analysis": "含两个元素的集合有 2² 个子集。",
+                        "knowledge_points": ["集合的概念与表示"],
+                        "assets": [],
+                    }
+                ],
+            }
+        },
+        "slide_outlines": {
+            "SH_G10_S1": {
+                "course_id": "SH_G10_S1",
+                "course_name": "上海高中数学高一上册",
+                "total_weeks": 0,
+                "weeks": [],
+            }
+        },
+    }
+
+
+def test_rule_based_student_constructor_is_seeded_and_complete(tmp_path):
+    database = _minimal_gaoyi_environment()
+    first = construct_students(database, count=3, seed=17)
+    second = construct_students(database, count=3, seed=17)
+
+    assert [student.model_dump() for student in first] == [
+        student.model_dump() for student in second
+    ]
+    assert len({student.student_id for student in first}) == 3
+    for student in first:
+        profile = student.student_model
+        assert set(profile.knowledge_scores) == {"集合的概念与表示"}
+        assert set(profile.ability_scores) == {f"A{i}" for i in range(1, 13)}
+        assert all(1 <= score <= 3 for score in profile.knowledge_scores.values())
+        assert all(1 <= score <= 5 for score in profile.ability_scores.values())
+
+    environment = tmp_path / "environment_db.json"
+    environment.write_text(json.dumps(database, ensure_ascii=False), encoding="utf-8")
+    written = write_students_to_environment(environment, count=3, seed=17)
+    payload = json.loads(environment.read_text(encoding="utf-8"))
+    assert set(payload["students"]) == {student.student_id for student in written}
+    assert len(payload["enrollments"]) == 3
+
+
+def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student():
+    database = _minimal_gaoyi_environment()
+    students = construct_students(database, count=3, seed=17)
+    database["students"] = {
+        student.student_id: student.model_dump() for student in students
+    }
+
+    requests = build_formal_requests(database, seed=23)
+
+    assert tuple(scenario for scenario, _, _ in requests) == FORMAL_SCENARIOS
+    assert len(requests) == 9
+    student_ids = set(database["students"])
+    assert all(student_id in student_ids for _, student_id, _ in requests)
+    grading = next(
+        request for scenario, _, request in requests if scenario == "teacher_grading"
+    )
+    assert grading.learner.learner_id in student_ids
+
+
 @pytest.mark.parametrize(
     "payload,expected_type",
     [
@@ -988,6 +1106,7 @@ def _learner_payload():
         (
             {
                 "scenario": "teacher_grading",
+                "learner": _learner_payload(),
                 "assignment": "解 x²-1=0",
                 "student_submission": "x=1",
                 "reference_answer": "x=1 或 x=-1",
@@ -1206,6 +1325,7 @@ def test_teacher_assessment_generation_and_quality_critic():
         (
             {
                 "scenario": "teacher_grading",
+                "learner": _learner_payload(),
                 "assignment": "解 x²-1=0",
                 "student_submission": "x=1",
                 "reference_answer": "x=1 或 x=-1",

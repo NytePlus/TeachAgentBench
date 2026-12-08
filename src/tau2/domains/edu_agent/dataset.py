@@ -96,6 +96,34 @@ def validate_dataset(root: Optional[Path] = None) -> dict[str, int]:
         for row in rows:
             jsonschema.validate(row, task_schema)
         counts[stage] = len(load_tasks(stage, root=root))
+    if manifest.get("collections"):
+        from tau2.data_construction.construction_dataset import ConstructionRecord
+
+        record_ids = set()
+        for name, entry in manifest["collections"].items():
+            path = (root / entry["path"]).resolve()
+            if not path.is_relative_to(root.resolve()):
+                raise ValueError(f"Collection path escapes dataset root: {name}")
+            rows = _read_json(path)
+            if len(rows) != entry["num_records"]:
+                raise ValueError(f"Collection count mismatch: {name}")
+            if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+                raise ValueError(f"Collection checksum mismatch: {name}")
+            for row in rows:
+                record = ConstructionRecord.model_validate(row)
+                if record.id in record_ids:
+                    raise ValueError(f"Duplicate construction record ID: {record.id}")
+                record_ids.add(record.id)
+                for relative in (
+                    record.audit.result,
+                    record.audit.conversation,
+                    record.audit.critics,
+                ):
+                    if relative and not (root / relative).is_file():
+                        raise FileNotFoundError(
+                            f"Missing construction audit for {record.id}: {relative}"
+                        )
+            counts[name] = len(rows)
     _read_json(root / "fixtures/mock_lms/environment_db.json")
     _read_json(root / "fixtures/canvas/seed_manifest.json")
     for name in ("teacher.md",):
