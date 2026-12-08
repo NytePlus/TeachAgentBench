@@ -25,7 +25,14 @@ docker compose run --rm runner pytest \
 
 Result: **65 passed, 1 skipped**. The skip is inherited from upstream test conditions. Two upstream environment warnings remain (`audioop` deprecation and an unused pytest-asyncio config setting). The JUnit artifact is a local run output, not benchmark data.
 
-`python scripts/run_benchmark.py --validate-only` succeeded inside Docker: stage counts **100 / 117 / 137**, total **354**, and education plus upstream domain registration present. `tau2 check-data` also passed. An additional compatibility comparison confirmed unchanged serialized payloads for 4,764 upstream tasks when educational metadata is absent. All frozen entity language bindings are covered by a regression test; the upstream runner builder and multilingual runtime files are byte-identical to upstream, with educational caller settings supplied through the native pack extension.
+`python scripts/run_benchmark.py --validate-only` validates the **137** retained
+Stage 2 tasks and the education plus upstream domain registrations. `tau2
+check-data` also passed. An additional compatibility comparison confirmed
+unchanged serialized payloads for 4,764 upstream tasks when educational metadata
+is absent. All frozen entity language bindings are covered by a regression test;
+the upstream runner builder and multilingual runtime files are byte-identical to
+upstream, with educational caller settings supplied through the native pack
+extension.
 
 Native `run_domain()` was exercised with scripted transport responses and saved results; this validates runtime wiring, not model quality. State isolation and real DOCX creation/readback were also checked without external model calls.
 
@@ -34,6 +41,5 @@ Canvas checks completed: image build, Compose resolution, PostgreSQL/Redis healt
 ## Incomplete validation and product boundaries
 
 - Full Canvas bootstrap, Rails specs, seed/export against a running LMS, and browser workflows have not passed. Bootstrap encountered dependency download/cache issues after its Git submodule path was corrected. Do not describe the stack as deployed or the importer as end-to-end verified.
-- The Qwen-Max dialogue student does not yet implement the released student-state/post-quiz protocol. Outcome-scored Stage 0 tasks fail before model calls, and scoring refuses missing evidence instead of silently renormalizing partial scores.
 - Live Canvas scoring/reset equivalence is not implemented. The adapter rejects live write replay. HTTP tools retain documented release limitations.
 - No paid teacher/student/judge benchmark run was launched. Original TeachArena scores were not reproduced.

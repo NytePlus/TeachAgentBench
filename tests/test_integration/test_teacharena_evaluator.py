@@ -221,8 +221,6 @@ def test_tutoring_feature_helpers_are_bound():
 @pytest.mark.parametrize(
     "domain,taskset",
     [
-        ("tutoring", "stage0_situated_tutoring"),
-        ("edu_agent", "stage1_pedagogical_judgment"),
         ("edu_agent", "stage2_teaching_workflows"),
         ("canvas_tutoring", "canvas_tutoring"),
     ],
@@ -253,7 +251,7 @@ def test_unpublished_education_modes_fail_before_provider_setup(language, mode):
     config_type = TextRunConfig if mode == "text" else VoiceRunConfig
     with pytest.raises(ValueError, match="English text tasks only"):
         kwargs = {"audio_native_config": {}} if mode == "voice" else {}
-        config_type(language=language, domain="tutoring", **kwargs)
+        config_type(language=language, domain="edu_agent", **kwargs)
 
 
 def test_optional_metadata_does_not_change_upstream_task_fingerprints():
@@ -280,7 +278,6 @@ def test_optional_metadata_does_not_change_upstream_task_fingerprints():
 @pytest.mark.parametrize(
     "domain,stage,user",
     [
-        ("tutoring", "stage0_situated_tutoring", "teachagent_student"),
         ("edu_agent", "stage2_teaching_workflows", "user_simulator"),
     ],
 )

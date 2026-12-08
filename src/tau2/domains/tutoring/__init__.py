@@ -1,1 +1,1 @@
-"""Tool-free situated tutoring domain."""
+"""Shared education fixture models and tools used by Canvas adapters."""

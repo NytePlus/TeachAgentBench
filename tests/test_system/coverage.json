@@ -68,24 +68,6 @@
         "tests/test_integration/test_education_dataset.py",
         "tests/test_integration/test_teacharena_evaluator.py"
       ]
-    },
-    {
-      "id": "ST-004",
-      "title": "Reject incomplete student outcome protocol",
-      "user_goal": "Do not publish partial Stage 0 scores as full scores",
-      "routes": [
-        "scripts/run_benchmark.py"
-      ],
-      "condition_ids": [
-        "C-SCORE-003"
-      ],
-      "test": "tests/test_system/test_teachagent_cli.py::test_st004_incomplete_student_outcome_protocol_rejected_before_models",
-      "mock_boundaries": [],
-      "api_support_roles": [],
-      "recordings": [],
-      "evidence": [
-        "data/simulations/teachagent-tests.xml"
-      ]
     }
   ],
   "known_gaps": [
@@ -102,13 +84,6 @@
         "C-RUN-001"
       ],
       "reason": "No paid model evaluation launched."
-    },
-    {
-      "id": "GAP-STUDENT-PROTOCOL",
-      "condition_ids": [
-        "C-SCORE-003"
-      ],
-      "reason": "Qwen-Max dialogue supports persona conditioning; student-state updates and post-quiz outcome protocol remain to be ported."
     }
   ]
 }
