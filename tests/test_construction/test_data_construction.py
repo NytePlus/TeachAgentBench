@@ -478,7 +478,7 @@ def test_student_query_generation_uses_complete_profile():
 
     assert result["schema_version"] == "1.4"
     assert result["query"].startswith("老师，我会检查关系性质")
-    assert result["request"] == request.model_dump()
+    assert result["request"] == request.model_dump(mode="json", exclude_none=True)
     assert result["knowledge_profile"][0]["score"] == 2
     assert [item["id"] for item in result["ability_profile"]] == ["A7"]
     assert [item["score"] for item in result["ability_profile"]] == [1]
@@ -851,7 +851,7 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
         validate_construction_dataset(tmp_path)
 
 
-def test_convert_dataset_tasks_to_stage2_and_remove_null_fields(tmp_path):
+def test_convert_dataset_tasks_to_stage2_requires_no_null_input(tmp_path):
     result = {
         "created_at": "2026-12-08T00:00:00+00:00",
         "request": {"scenario": "student_task_query", "task": "求集合交集"},
@@ -861,7 +861,10 @@ def test_convert_dataset_tasks_to_stage2_and_remove_null_fields(tmp_path):
     task = save_generation_to_dataset(result, tmp_path, "query-stage2")
     collection = tmp_path / "tasks/student_queries.json"
     collection.write_text(
-        json.dumps([task.model_dump()], ensure_ascii=False), encoding="utf-8"
+        json.dumps(
+            [task.model_dump(mode="json", exclude_none=True)], ensure_ascii=False
+        ),
+        encoding="utf-8",
     )
     stage = tmp_path / "tasks/stage2_teaching_workflows.json"
     stage.write_text(
@@ -869,20 +872,15 @@ def test_convert_dataset_tasks_to_stage2_and_remove_null_fields(tmp_path):
             [
                 {
                     "id": "existing-stage2",
-                    "task_type": None,
-                    "description": None,
                     "user_scenario": {
                         "persona": "教师",
                         "instructions": {
                             "domain": "edu_agent",
                             "reason_for_call": "测试",
-                            "known_info": None,
                             "task_instructions": "完成任务",
-                            "student_model": None,
                         },
                     },
                     "evaluation_criteria": {
-                        "actions": None,
                         "nl_assertions": ["完成任务"],
                         "reward_basis": ["NL_ASSERTION"],
                     },
@@ -934,6 +932,26 @@ def test_convert_dataset_tasks_to_stage2_and_remove_null_fields(tmp_path):
         },
     }
     assert not obsolete.exists()
+
+
+def test_convert_dataset_tasks_to_stage2_rejects_null_input(tmp_path):
+    save_generation_to_dataset(
+        {
+            "request": {"scenario": "student_task_query", "task": "测试"},
+            "query": "老师，请帮我看看。",
+            "api_calls": [],
+        },
+        tmp_path,
+        "invalid-null",
+    )
+    collection = tmp_path / "tasks/student_queries.json"
+    payload = json.loads(collection.read_text(encoding="utf-8"))
+    payload[0]["task_type"] = None
+    collection.write_text(json.dumps(payload), encoding="utf-8")
+    (tmp_path / "artifacts/generations/invalid-null/result.json").unlink()
+
+    with pytest.raises(ValueError, match="contains null fields"):
+        convert_dataset_tasks_to_stage2(tmp_path)
 
 
 def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):

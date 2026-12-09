@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert construction collections to Stage 2 tasks and omit null fields."""
+"""Convert no-null construction collections to Stage 2 tasks."""
 
 import argparse
 import json

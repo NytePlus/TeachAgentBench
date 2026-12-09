@@ -115,19 +115,6 @@ def _stage2_task_schema() -> dict[str, Any]:
     }
 
 
-def drop_null_fields(value: Any) -> Any:
-    """Recursively omit object fields whose value is null."""
-    if isinstance(value, dict):
-        return {
-            key: drop_null_fields(item)
-            for key, item in value.items()
-            if item is not None
-        }
-    if isinstance(value, list):
-        return [drop_null_fields(item) for item in value]
-    return value
-
-
 def _contains_null_field(value: Any) -> bool:
     if isinstance(value, dict):
         return any(
@@ -418,8 +405,11 @@ def _task_context(result: dict[str, Any], request: dict[str, Any]) -> Any | None
 
 
 def _task_payload(task: Task) -> dict[str, Any]:
-    """Serialize a Stage 2 task without explicit null fields."""
-    return drop_null_fields(task.model_dump(mode="json", exclude_none=True))
+    """Serialize a Stage 2 task and enforce the no-null output contract."""
+    payload = task.model_dump(mode="json", exclude_none=True)
+    if _contains_null_field(payload):
+        raise ValueError(f"Task serialization contains null fields: {task.id}")
+    return payload
 
 
 def ensure_dataset_layout(root: Path) -> None:
@@ -547,7 +537,7 @@ def validate_construction_dataset(root: Path) -> dict[str, int]:
 
 
 def convert_dataset_tasks_to_stage2(root: Path) -> dict[str, int]:
-    """Convert legacy construction collections and remove null Stage 2 fields."""
+    """Convert legacy construction collections that already satisfy no-null input."""
     root = Path(root).resolve()
     manifest_path = root / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -569,8 +559,9 @@ def convert_dataset_tasks_to_stage2(root: Path) -> dict[str, int]:
                 task = _task_payload(refreshed)
                 converted += 1
             elif "user_scenario" in payload:
-                task = drop_null_fields(payload)
-                Task.model_validate(task)
+                if _contains_null_field(payload):
+                    raise ValueError(f"Stage 2 input contains null fields: {record_id}")
+                task = _task_payload(Task.model_validate(payload))
                 normalized += 1
             else:
                 historical = dict(payload)
@@ -595,12 +586,12 @@ def convert_dataset_tasks_to_stage2(root: Path) -> dict[str, int]:
 
     for entry in manifest.get("stages", {}).values():
         path = _resolve_inside(root, entry["path"])
-        rows = [
-            drop_null_fields(row)
-            for row in json.loads(path.read_text(encoding="utf-8"))
-        ]
-        for row in rows:
-            Task.model_validate(row)
+        source_rows = json.loads(path.read_text(encoding="utf-8"))
+        rows = []
+        for row in source_rows:
+            if _contains_null_field(row):
+                raise ValueError(f"Stage 2 input contains null fields: {row['id']}")
+            rows.append(_task_payload(Task.model_validate(row)))
         _atomic_write(path, _json_bytes_with_indent(rows, 1))
         entry["num_tasks"] = len(rows)
         entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -621,9 +612,8 @@ def promote_construction_dataset(
 ) -> dict[str, int]:
     """Promote validated candidates into the published dataset checkout.
 
-    The Stage 2 task collection is null-normalized. Candidate collections, their
-    referenced audit files, schema, and Mock LMS fixture are copied into the
-    published package and declared by its root manifest.
+    Candidate collections, their referenced audit files, schema, and Mock LMS
+    fixture are copied into the published package and declared by its root manifest.
     """
     source = Path(source).resolve()
     target = Path(target).resolve()
@@ -675,11 +665,13 @@ def promote_construction_dataset(
     stage_entry = target_manifest["stages"]["stage2_teaching_workflows"]
     stage_path = _resolve_inside(target, stage_entry["path"])
     stage_rows = json.loads(stage_path.read_text(encoding="utf-8"))
-    normalized_stage_rows = [drop_null_fields(row) for row in stage_rows]
-    for row in normalized_stage_rows:
-        Task.model_validate(row)
-    _atomic_write(stage_path, _json_bytes_with_indent(normalized_stage_rows, 1))
-    stage_entry["num_tasks"] = len(normalized_stage_rows)
+    validated_stage_rows = []
+    for row in stage_rows:
+        if _contains_null_field(row):
+            raise ValueError(f"Stage 2 input contains null fields: {row['id']}")
+        validated_stage_rows.append(_task_payload(Task.model_validate(row)))
+    _atomic_write(stage_path, _json_bytes_with_indent(validated_stage_rows, 1))
+    stage_entry["num_tasks"] = len(validated_stage_rows)
     stage_entry["sha256"] = hashlib.sha256(stage_path.read_bytes()).hexdigest()
 
     target_manifest.update(
