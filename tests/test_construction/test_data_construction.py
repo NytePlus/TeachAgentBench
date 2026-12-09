@@ -893,10 +893,17 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
     assert record.kind == "student_query"
     assert record.task == "判断一个关系是否为等价关系"
     assert (tmp_path / "manifest.json").exists()
-    assert (tmp_path / "schemas/construction-record.schema.json").exists()
+    assert (tmp_path / "schemas/task.schema.json").exists()
     assert (tmp_path / "artifacts/generations/query-001/result.json").exists()
     records = json.loads((tmp_path / "tasks/student_queries.json").read_text())
-    assert records == [record.model_dump()]
+    assert len(records) == 1
+    task = records[0]
+    assert task["id"] == record.id
+    assert task["task_type"] == "student_task_query"
+    assert task["user_scenario"]["instructions"]["task_instructions"] == result["query"]
+    assert task["evaluation_criteria"]["reward_basis"] == ["NL_ASSERTION"]
+    assert "audit" not in task
+    assert "output" not in task
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert manifest["collections"]["student_queries"]["num_records"] == 1
     assert manifest["fixtures"] == {}
@@ -908,7 +915,7 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
     with pytest.raises(FileExistsError):
         save_generation_to_dataset(result, tmp_path, "query-001")
 
-    records[0]["output"]["query"] = "tampered"
+    records[0]["user_scenario"]["instructions"]["task_instructions"] = "tampered"
     (tmp_path / "tasks/student_queries.json").write_text(json.dumps(records))
     with pytest.raises(ValueError, match="hash mismatch"):
         validate_construction_dataset(tmp_path)
@@ -972,15 +979,23 @@ def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
     assert (tmp_path / "fixtures/mock_lms/environment_db.json").exists()
     queries = json.loads((tmp_path / "tasks/student_queries.json").read_text())
     answers = json.loads((tmp_path / "tasks/student_answers.json").read_text())
-    assert queries[0]["source_task_id"] == "AD-01"
-    assert answers[0]["output"] == {"answer": "错误答案"}
-    assert answers[0]["task"] == {"id": "q1", "text": "题目正文"}
+    assert queries[0]["description"]["notes"] == "source_task_id: AD-01"
+    assert (
+        "学生作答：\n错误答案"
+        in answers[0]["user_scenario"]["instructions"]["task_instructions"]
+    )
+    assert (
+        "题目正文" in answers[0]["user_scenario"]["instructions"]["task_instructions"]
+    )
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert manifest["fixtures"]["mock_lms"] == ("fixtures/mock_lms/environment_db.json")
 
     removed_stage_record = dict(queries[0])
     removed_stage_record["id"] = "legacy-stage0-record"
-    removed_stage_record["source_task_id"] = "S0-99"
+    removed_stage_record["description"] = {
+        **removed_stage_record["description"],
+        "notes": "source_task_id: S0-99",
+    }
     (tmp_path / "tasks/student_queries.json").write_text(
         json.dumps([*queries, removed_stage_record], ensure_ascii=False)
     )
@@ -1133,10 +1148,8 @@ def _assert_construction_output_contract_is_consistent_across_kinds(tmp_path):
     for path in sorted((dataset_root / "tasks").glob("*.json")):
         records.extend(json.loads(path.read_text(encoding="utf-8")))
     key_signatures = [sorted(record) for record in records]
-    teacher_record = next(
-        record for record in records if record["kind"] == "teacher_artifact"
-    )
-    assert teacher_record["student_model"] is None
+    teacher_record = next(record for record in records if record["id"] == "teacher-001")
+    assert "student_model" not in teacher_record["user_scenario"]["instructions"]
     validation = validate_construction_dataset(dataset_root)
     report = {
         "method": {

@@ -14,6 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from tau2.data_model.tasks import EvaluationCriteria, Task
+
 from .transcripts import render_conversation, render_critics
 
 CONSTRUCTION_DATASET_SCHEMA_VERSION = "1.0"
@@ -44,6 +46,7 @@ class ConstructionRecord(BaseModel):
     output: dict[str, Any]
     student_model: dict[str, Any] | None = None
     critics: dict[str, Any] | None = None
+    evaluation_criteria: EvaluationCriteria | None = None
     source_task_id: str | None = None
     audit: AuditFiles
 
@@ -91,6 +94,134 @@ def _json_bytes(value: Any) -> bytes:
     return (
         json.dumps(value, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
     ).encode("utf-8")
+
+
+def drop_null_fields(value: Any) -> Any:
+    """Recursively omit object fields whose value is null."""
+    if isinstance(value, dict):
+        return {
+            key: drop_null_fields(item)
+            for key, item in value.items()
+            if item is not None
+        }
+    if isinstance(value, list):
+        return [drop_null_fields(item) for item in value]
+    return value
+
+
+def _contains_null_field(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(
+            item is None or _contains_null_field(item) for item in value.values()
+        )
+    if isinstance(value, list):
+        return any(_contains_null_field(item) for item in value)
+    return False
+
+
+_REASON_FOR_CALL = {
+    "student_task_query": "Ask a teacher for help with one concrete mathematics task.",
+    "student_knowledge_query": "Ask a teacher about one mathematics knowledge point.",
+    "student_ppt_query": "Ask a teacher about visible presentation content.",
+    "student_answer": "Ask a teacher to inspect a student's attempted answer.",
+    "teacher_assessment": "Create an assessment for the specified teaching target.",
+    "teacher_lesson_plan": "Create a lesson plan for the specified teaching target.",
+    "teacher_grading": "Grade the supplied student work.",
+    "teacher_personalized_plan": "Create an individualized learning plan.",
+    "teacher_risk_assessment": "Assess learning risks from available evidence.",
+    "teacher_learning_gain": "Assess learning gain from available evidence.",
+}
+
+
+def _task_instruction(record: ConstructionRecord) -> str:
+    if record.kind == "student_query":
+        return str(record.output["query"])
+    if record.kind == "student_answer":
+        question = record.task
+        if isinstance(question, dict):
+            choices = question.get("choices") or {}
+            task = "\n".join(
+                [question.get("text", ""), *(f"{k}. {v}" for k, v in choices.items())]
+            )
+        else:
+            task = question
+        answer = record.output["answer"]
+        return f"请检查下面这份学生作答，指出关键问题并给予教学反馈。\n题目：\n{task}\n学生作答：\n{answer}"
+    request = {
+        key: value
+        for key, value in record.request.items()
+        if key not in {"scenario", "language", "learners", "learner", "before", "after"}
+    }
+    return (
+        "请完成以下教师任务。需要学生信息时，请通过环境工具查询，不要假设未提供的学生状态。\n"
+        + json.dumps(drop_null_fields(request), ensure_ascii=False, indent=2)
+    )
+
+
+def _evaluation_criteria(record: ConstructionRecord) -> dict[str, Any]:
+    if record.evaluation_criteria is not None:
+        return record.evaluation_criteria.model_dump(
+            mode="json", exclude_none=True, exclude_unset=True
+        )
+    if record.kind == "teacher_artifact":
+        assertions = [
+            "The agent completes the requested teacher task and respects every explicit constraint in the user instructions.",
+        ]
+    elif record.kind == "student_answer":
+        assertions = [
+            "The agent directly evaluates the supplied student work rather than replacing it with an unrelated solution.",
+            "The agent identifies important mathematical errors or missing reasoning and gives actionable pedagogical guidance.",
+        ]
+    else:
+        assertions = [
+            "The agent directly addresses the student's stated question and remains grounded in the supplied task or learning context.",
+            "The response provides pedagogically useful guidance appropriate for a student rather than ignoring the request or merely restating it.",
+        ]
+    return {"nl_assertions": assertions, "reward_basis": ["NL_ASSERTION"]}
+
+
+def construction_record_to_stage2_task(record: ConstructionRecord) -> dict[str, Any]:
+    """Convert one audited construction record to tau2's Stage 2 task schema."""
+    instructions: dict[str, Any] = {
+        "domain": "edu_agent",
+        "reason_for_call": _REASON_FOR_CALL.get(
+            record.scenario, "Complete the supplied education task."
+        ),
+        "task_instructions": _task_instruction(record),
+    }
+    if record.kind != "teacher_artifact" and record.student_model is not None:
+        instructions["student_model"] = record.student_model
+    if record.kind == "student_query" and record.task:
+        instructions["known_info"] = (
+            record.task
+            if isinstance(record.task, str)
+            else json.dumps(drop_null_fields(record.task), ensure_ascii=False)
+        )
+    description = {
+        "purpose": (
+            "Synthetic education benchmark task produced by the "
+            "TeachAgentBench data-construction pipeline."
+        )
+    }
+    if record.source_task_id is not None:
+        description["notes"] = f"source_task_id: {record.source_task_id}"
+    task = Task.model_validate(
+        {
+            "id": record.id,
+            "task_type": record.scenario,
+            "description": description,
+            "user_scenario": {
+                "persona": (
+                    "A student seeking mathematics help."
+                    if record.kind != "teacher_artifact"
+                    else "A high-school mathematics teacher using an education agent."
+                ),
+                "instructions": instructions,
+            },
+            "evaluation_criteria": _evaluation_criteria(record),
+        }
+    )
+    return drop_null_fields(task.model_dump(mode="json", exclude_none=True))
 
 
 def _atomic_write(path: Path, content: bytes) -> None:
@@ -173,29 +304,60 @@ def _student_model(result: dict[str, Any], request: dict[str, Any]) -> dict | No
 
 
 def refresh_normalized_records(root: Path) -> int:
-    """Rebuild normalized collection rows from their canonical audit results."""
+    """Rebuild Stage 2 task rows from their canonical audit results."""
     root = Path(root)
     refreshed = 0
     for path in sorted((root / "tasks").glob("*.json")):
         payloads = json.loads(path.read_text(encoding="utf-8"))
         rebuilt = []
         for payload in payloads:
-            existing = ConstructionRecord.model_validate(payload)
-            result_path = _resolve_inside(root, existing.audit.result)
-            result = json.loads(result_path.read_text(encoding="utf-8"))
-            rebuilt.append(
-                normalize_generation(
-                    result,
-                    record_id=existing.id,
-                    audit=existing.audit,
-                    source_task_id=existing.source_task_id,
-                ).model_dump()
+            record_id = str(payload["id"])
+            _validate_record_id(record_id)
+            canonical = root / f"artifacts/generations/{record_id}/result.json"
+            if "audit" in payload:
+                audit = AuditFiles.model_validate(payload["audit"])
+                source_task_id = payload.get("source_task_id")
+            else:
+                audit = AuditFiles(
+                    result=f"artifacts/generations/{record_id}/result.json",
+                    conversation=(
+                        f"artifacts/generations/{record_id}/conversation.txt"
+                    ),
+                )
+                notes = (payload.get("description") or {}).get("notes") or ""
+                source_task_id = (
+                    notes.removeprefix("source_task_id: ")
+                    if notes.startswith("source_task_id: ")
+                    else None
+                )
+            result_path = _resolve_inside(root, audit.result)
+            result_content = result_path.read_bytes()
+            result = json.loads(result_content)
+            record = normalize_generation(
+                result,
+                record_id=record_id,
+                audit=audit,
+                source_task_id=source_task_id,
             )
+            rebuilt.append(construction_record_to_stage2_task(record))
+            if canonical != result_path:
+                if canonical.is_file() and canonical.read_bytes() != result_content:
+                    raise FileExistsError(f"Conflicting audit result for {record_id}")
+                if not canonical.is_file():
+                    _atomic_write(canonical, result_content)
             refreshed += 1
         rebuilt.sort(key=lambda item: item["id"])
         _atomic_write(path, _json_bytes(rebuilt))
     rebuild_manifest(root)
     return refreshed
+
+
+def _upgrade_legacy_rows(root: Path) -> None:
+    for path in (root / "tasks").glob("*.json"):
+        rows = json.loads(path.read_bytes())
+        if any("audit" in row for row in rows):
+            refresh_normalized_records(root)
+            return
 
 
 def _task_context(result: dict[str, Any], request: dict[str, Any]) -> Any | None:
@@ -240,6 +402,7 @@ def normalize_generation(
         if kind == "teacher_artifact"
         else _student_model(result, request),
         critics=result.get("critics"),
+        evaluation_criteria=result.get("evaluation_criteria"),
         source_task_id=source_task_id or result.get("task_id"),
         audit=audit,
     )
@@ -273,8 +436,7 @@ def ensure_dataset_layout(root: Path) -> None:
             ).encode("utf-8"),
         )
     _atomic_write(
-        root / "schemas/construction-record.schema.json",
-        _json_bytes(ConstructionRecord.model_json_schema()),
+        root / "schemas/task.schema.json", _json_bytes(Task.model_json_schema())
     )
     _atomic_write(
         root / "schemas/manifest.schema.json",
@@ -304,7 +466,9 @@ def rebuild_manifest(root: Path) -> ConstructionManifest:
         if not isinstance(records, list):
             raise ValueError(f"Task collection must be an array: {path}")
         for record in records:
-            ConstructionRecord.model_validate(record)
+            Task.model_validate(record)
+            if _contains_null_field(record):
+                raise ValueError(f"Task contains null fields: {path}")
         relative = _relative(path, root)
         collections[path.stem] = CollectionEntry(
             path=relative,
@@ -348,14 +512,19 @@ def validate_construction_dataset(root: Path) -> dict[str, int]:
         if not isinstance(payloads, list) or len(payloads) != entry.num_records:
             raise ValueError(f"Collection count mismatch: {name}")
         for payload in payloads:
-            record = ConstructionRecord.model_validate(payload)
-            if record.id in record_ids:
-                raise ValueError(f"Duplicate construction record ID: {record.id}")
-            record_ids.add(record.id)
-            audit_path = _resolve_inside(root, record.audit.result)
+            task = Task.model_validate(payload)
+            _validate_record_id(task.id)
+            if _contains_null_field(payload):
+                raise ValueError(f"Task contains null fields: {task.id}")
+            if task.id in record_ids:
+                raise ValueError(f"Duplicate construction record ID: {task.id}")
+            record_ids.add(task.id)
+            audit_path = _resolve_inside(
+                root, f"artifacts/generations/{task.id}/result.json"
+            )
             if not audit_path.is_file():
                 raise FileNotFoundError(
-                    f"Audit result missing for {record.id}: {record.audit.result}"
+                    f"Audit result missing for {task.id}: {audit_path}"
                 )
             record_count += 1
     for name, relative in manifest.fixtures.items():
@@ -368,6 +537,62 @@ def validate_construction_dataset(root: Path) -> dict[str, int]:
     }
 
 
+def convert_dataset_tasks_to_stage2(root: Path) -> dict[str, int]:
+    """Convert legacy construction collections and remove null Stage 2 fields."""
+    root = Path(root).resolve()
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    converted = 0
+    normalized = 0
+    for entry in manifest.get("collections", {}).values():
+        path = _resolve_inside(root, entry["path"])
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        tasks = []
+        for payload in rows:
+            if "user_scenario" in payload:
+                task = drop_null_fields(payload)
+                Task.model_validate(task)
+                normalized += 1
+            else:
+                audit = AuditFiles.model_validate(payload["audit"])
+                result_path = _resolve_inside(root, audit.result)
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+                refreshed = normalize_generation(
+                    result,
+                    record_id=payload["id"],
+                    audit=audit,
+                    source_task_id=payload.get("source_task_id"),
+                )
+                task = construction_record_to_stage2_task(refreshed)
+                converted += 1
+            tasks.append(task)
+        tasks.sort(key=lambda item: item["id"])
+        _atomic_write(path, _json_bytes(tasks))
+        entry["num_records"] = len(tasks)
+        entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    for entry in manifest.get("stages", {}).values():
+        normalized += _normalize_stage_file(root, entry)
+
+    _atomic_write(manifest_path, _json_bytes(manifest))
+    return {"converted": converted, "normalized": normalized}
+
+
+def _normalize_stage_file(root: Path, entry: dict[str, Any]) -> int:
+    path = _resolve_inside(root, entry["path"])
+    rows = json.loads(path.read_bytes())
+    cleaned = [drop_null_fields(row) for row in rows]
+    for original, normalized in zip(rows, cleaned, strict=True):
+        if Task.model_validate(original) != Task.model_validate(normalized):
+            raise ValueError(
+                f"Null removal would change task behavior: {original['id']}"
+            )
+    content = _json_bytes(cleaned)
+    _atomic_write(path, content)
+    entry.update(num_tasks=len(cleaned), sha256=hashlib.sha256(content).hexdigest())
+    return len(cleaned)
+
+
 def promote_construction_dataset(
     source: Path,
     target: Path,
@@ -376,8 +601,8 @@ def promote_construction_dataset(
 ) -> dict[str, int]:
     """Promote validated candidates into the published dataset checkout.
 
-    The Stage 2 task collection remains untouched. Candidate collections, their
-    referenced audit files, schema, and Mock LMS fixture are copied into the
+    The Stage 2 task collection is null-normalized. Candidate collections, their
+    referenced audit files and Mock LMS fixture are copied into the
     published package and declared by its root manifest.
     """
     source = Path(source).resolve()
@@ -405,14 +630,12 @@ def promote_construction_dataset(
             "sha256": entry.sha256,
         }
         for payload in json.loads(source_collection.read_text(encoding="utf-8")):
-            record = ConstructionRecord.model_validate(payload)
-            for relative in (
-                record.audit.result,
-                record.audit.conversation,
-                record.audit.critics,
-            ):
-                if relative:
-                    audit_files.add(relative)
+            task = Task.model_validate(payload)
+            folder = source / "artifacts" / "generations" / task.id
+            for filename in ("result.json", "conversation.txt", "critics.txt"):
+                candidate = folder / filename
+                if candidate.is_file():
+                    audit_files.add(_relative(candidate, source))
 
     for relative in sorted(audit_files):
         source_file = _resolve_inside(source, relative)
@@ -421,13 +644,16 @@ def promote_construction_dataset(
         _atomic_write(target / relative, source_file.read_bytes())
 
     for relative in (
-        "schemas/construction-record.schema.json",
         "fixtures/mock_lms/environment_db.json",
         "fixtures/mock_lms/conversion-report.json",
     ):
         source_file = source / relative
         if source_file.is_file():
             _atomic_write(target / relative, source_file.read_bytes())
+
+    _normalize_stage_file(
+        target, target_manifest["stages"]["stage2_teaching_workflows"]
+    )
 
     target_manifest.update(
         {
@@ -444,15 +670,16 @@ def promote_construction_dataset(
 
 
 def append_record(root: Path, record: ConstructionRecord) -> Path:
-    """Append one unique normalized record and refresh the manifest."""
+    """Append one unique Stage 2 task and refresh the manifest."""
     root = Path(root)
     ensure_dataset_layout(root)
+    _upgrade_legacy_rows(root)
     collection = _COLLECTION_BY_KIND[record.kind]
     path = root / "tasks" / f"{collection}.json"
     records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
     if any(item.get("id") == record.id for item in records):
         raise FileExistsError(f"Construction record already exists: {record.id}")
-    records.append(record.model_dump())
+    records.append(construction_record_to_stage2_task(record))
     records.sort(key=lambda item: item["id"])
     _atomic_write(path, _json_bytes(records))
     rebuild_manifest(root)
@@ -508,7 +735,9 @@ def save_failure_to_dataset(result: dict[str, Any], root: Path, record_id: str) 
         raise FileExistsError(f"Failure artifacts already exist: {record_id}")
     _atomic_write(result_path, _json_bytes(result))
     _atomic_write(conversation_path, render_conversation(result).encode("utf-8"))
-    rebuild_manifest(root)
+    if not (root / "manifest.json").exists():
+        _upgrade_legacy_rows(root)
+        rebuild_manifest(root)
     return result_path
 
 
@@ -546,14 +775,15 @@ def _prune_source_task_prefixes(root: Path, prefixes: tuple[str, ...]) -> int:
     removed = 0
     for path in sorted((root / "tasks").glob("*.json")):
         records = json.loads(path.read_text(encoding="utf-8"))
-        kept = [
-            record
-            for record in records
-            if not (
-                record.get("source_task_id")
-                and record["source_task_id"].startswith(prefixes)
-            )
-        ]
+        kept = []
+        for record in records:
+            source_task_id = record.get("source_task_id")
+            notes = (record.get("description") or {}).get("notes", "")
+            if not source_task_id and notes.startswith("source_task_id: "):
+                source_task_id = notes.removeprefix("source_task_id: ")
+            if source_task_id and source_task_id.startswith(prefixes):
+                continue
+            kept.append(record)
         removed += len(records) - len(kept)
         if kept != records:
             _atomic_write(path, _json_bytes(kept))
@@ -613,10 +843,12 @@ def migrate_legacy_constructions(root: Path) -> dict[str, int]:
                 record_id = _legacy_record_id(
                     relative, index if len(candidates) > 1 else None
                 )
+                audit_relative = f"artifacts/generations/{record_id}/result.json"
                 audit = AuditFiles(
-                    result=relative.as_posix(),
+                    result=audit_relative,
                     legacy_source=relative.as_posix(),
                 )
+                _atomic_write(root / audit_relative, _json_bytes(candidate))
                 record = normalize_generation(
                     candidate,
                     record_id=record_id,
@@ -640,8 +872,9 @@ def migrate_legacy_constructions(root: Path) -> dict[str, int]:
                     None,
                 )
                 if existing_index is not None:
-                    if existing[existing_index] != record.model_dump():
-                        existing[existing_index] = record.model_dump()
+                    task = construction_record_to_stage2_task(record)
+                    if existing[existing_index] != task:
+                        existing[existing_index] = task
                         existing.sort(key=lambda item: item["id"])
                         _atomic_write(collection_path, _json_bytes(existing))
                         rebuild_manifest(root)

@@ -24,6 +24,7 @@ from tau2.data_construction.modules.client import (
 )
 from tau2.data_construction.modules.construction_dataset import (
     ConstructionRecord,
+    convert_dataset_tasks_to_stage2,
     migrate_legacy_constructions,
     promote_construction_dataset,
     refresh_normalized_records,
@@ -36,6 +37,9 @@ from tau2.data_construction.modules.education_generator import EducationDataGene
 from tau2.data_construction.modules.education_models import (
     EDUCATION_REQUEST_ADAPTER,
     EducationDataRequest,
+)
+from tau2.data_construction.modules.evaluation_criteria import (
+    generate_evaluation_criteria,
 )
 from tau2.data_construction.modules.formal_dataset import (
     FORMAL_SCENARIOS,
@@ -80,7 +84,9 @@ __all__ = [
     "load_knowledge_catalog",
     "load_trait_catalog",
     "construct_students",
+    "convert_dataset_tasks_to_stage2",
     "build_formal_requests",
+    "generate_evaluation_criteria",
     "knowledge_points_from_environment",
     "migrate_legacy_constructions",
     "promote_construction_dataset",

@@ -8,6 +8,7 @@ from tau2.data_construction import (
     DeepSeekClient,
     StudentQueryGenerator,
     StudentQueryRequest,
+    generate_evaluation_criteria,
     load_ability_catalog,
     save_failure_to_dataset,
     save_generation_to_dataset,
@@ -35,7 +36,7 @@ def main():
         catalog=load_ability_catalog(args.abilities),
     )
     try:
-        result = generator.generate(request)
+        result = generate_evaluation_criteria(client, generator.generate(request))
     except Exception as exc:
         save_failure_to_dataset(
             {

@@ -9,6 +9,7 @@ from tau2.data_construction import (
     EDUCATION_REQUEST_ADAPTER,
     DeepSeekClient,
     EducationDataGenerator,
+    generate_evaluation_criteria,
     load_ability_catalog,
     save_failure_to_dataset,
     save_generation_to_dataset,
@@ -27,6 +28,12 @@ def main():
         help="Unique candidate ID; output is packaged under data/constructions",
     )
     parser.add_argument("--abilities", type=Path)
+    parser.add_argument(
+        "--environment",
+        type=Path,
+        default=DATASET_ROOT / "fixtures/mock_lms/environment_db.json",
+        help="Mock LMS fixture used by teacher-side student lookup tools",
+    )
     parser.add_argument("--model", default=DEFAULT_DATA_CONSTRUCTION_MODEL)
     args = parser.parse_args()
     request = EDUCATION_REQUEST_ADAPTER.validate_json(args.request.read_text())
@@ -34,9 +41,14 @@ def main():
     generator = EducationDataGenerator(
         client=client,
         catalog=load_ability_catalog(args.abilities),
+        environment_db=(
+            json.loads(args.environment.read_text(encoding="utf-8"))
+            if request.scenario.startswith("teacher_")
+            else None
+        ),
     )
     try:
-        result = generator.generate(request)
+        result = generate_evaluation_criteria(client, generator.generate(request))
     except Exception as exc:
         save_failure_to_dataset(
             {
