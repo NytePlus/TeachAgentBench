@@ -23,6 +23,7 @@ from tau2.data_construction import (
     StudentQueryRequest,
     build_formal_requests,
     construct_students,
+    convert_dataset_tasks_to_stage2,
     load_ability_catalog,
     load_education_task_catalog,
     load_knowledge_catalog,
@@ -887,16 +888,23 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
         "api_calls": [],
     }
 
-    record = save_generation_to_dataset(result, tmp_path, "query-001")
+    task = save_generation_to_dataset(result, tmp_path, "query-001")
 
-    assert record.id == "query-001"
-    assert record.kind == "student_query"
-    assert record.task == "判断一个关系是否为等价关系"
+    assert task.id == "query-001"
+    assert task.task_type == "student_task_query"
+    assert task.user_scenario.instructions.task_instructions == result["query"]
     assert (tmp_path / "manifest.json").exists()
-    assert (tmp_path / "schemas/construction-record.schema.json").exists()
+    assert (tmp_path / "schemas/task.schema.json").exists()
     assert (tmp_path / "artifacts/generations/query-001/result.json").exists()
     records = json.loads((tmp_path / "tasks/student_queries.json").read_text())
-    assert records == [record.model_dump()]
+    assert len(records) == 1
+    task = records[0]
+    assert task["id"] == "query-001"
+    assert task["task_type"] == "student_task_query"
+    assert task["user_scenario"]["instructions"]["task_instructions"] == result["query"]
+    assert task["evaluation_criteria"]["reward_basis"] == ["NL_ASSERTION"]
+    assert "audit" not in task
+    assert "output" not in task
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert manifest["collections"]["student_queries"]["num_records"] == 1
     assert manifest["fixtures"] == {}
@@ -908,10 +916,95 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
     with pytest.raises(FileExistsError):
         save_generation_to_dataset(result, tmp_path, "query-001")
 
-    records[0]["output"]["query"] = "tampered"
+    records[0]["user_scenario"]["instructions"]["task_instructions"] = "tampered"
     (tmp_path / "tasks/student_queries.json").write_text(json.dumps(records))
     with pytest.raises(ValueError, match="hash mismatch"):
         validate_construction_dataset(tmp_path)
+
+
+def test_convert_dataset_tasks_to_stage2_and_remove_null_fields(tmp_path):
+    result = {
+        "created_at": "2026-12-08T00:00:00+00:00",
+        "request": {"scenario": "student_task_query", "task": "求集合交集"},
+        "query": "老师，我该从哪里开始？",
+        "api_calls": [],
+    }
+    task = save_generation_to_dataset(result, tmp_path, "query-stage2")
+    collection = tmp_path / "tasks/student_queries.json"
+    collection.write_text(
+        json.dumps([task.model_dump()], ensure_ascii=False), encoding="utf-8"
+    )
+    stage = tmp_path / "tasks/stage2_teaching_workflows.json"
+    stage.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "existing-stage2",
+                    "task_type": None,
+                    "description": None,
+                    "user_scenario": {
+                        "persona": "教师",
+                        "instructions": {
+                            "domain": "edu_agent",
+                            "reason_for_call": "测试",
+                            "known_info": None,
+                            "task_instructions": "完成任务",
+                            "student_model": None,
+                        },
+                    },
+                    "evaluation_criteria": {
+                        "actions": None,
+                        "nl_assertions": ["完成任务"],
+                        "reward_basis": ["NL_ASSERTION"],
+                    },
+                }
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    manifest["stages"] = {
+        "stage2_teaching_workflows": {
+            "path": "tasks/stage2_teaching_workflows.json",
+            "num_tasks": 1,
+            "sha256": "0" * 64,
+        }
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    obsolete = tmp_path / "schemas/construction-record.schema.json"
+    obsolete.write_text("{}", encoding="utf-8")
+
+    summary = convert_dataset_tasks_to_stage2(tmp_path)
+
+    converted = json.loads(collection.read_text())[0]
+    normalized_stage = json.loads(stage.read_text())[0]
+    assert summary == {"converted": 1, "normalized": 1}
+    assert set(converted) >= {
+        "id",
+        "task_type",
+        "description",
+        "user_scenario",
+        "evaluation_criteria",
+    }
+    assert "request" not in converted
+    assert "output" not in converted
+    assert normalized_stage == {
+        "id": "existing-stage2",
+        "user_scenario": {
+            "persona": "教师",
+            "instructions": {
+                "domain": "edu_agent",
+                "reason_for_call": "测试",
+                "task_instructions": "完成任务",
+            },
+        },
+        "evaluation_criteria": {
+            "nl_assertions": ["完成任务"],
+            "reward_basis": ["NL_ASSERTION"],
+        },
+    }
+    assert not obsolete.exists()
 
 
 def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
@@ -972,15 +1065,23 @@ def test_migrate_legacy_constructions_packages_samples_and_fixture(tmp_path):
     assert (tmp_path / "fixtures/mock_lms/environment_db.json").exists()
     queries = json.loads((tmp_path / "tasks/student_queries.json").read_text())
     answers = json.loads((tmp_path / "tasks/student_answers.json").read_text())
-    assert queries[0]["source_task_id"] == "AD-01"
-    assert answers[0]["output"] == {"answer": "错误答案"}
-    assert answers[0]["task"] == {"id": "q1", "text": "题目正文"}
+    assert queries[0]["description"]["notes"] == "source_task_id: AD-01"
+    assert (
+        "学生作答：\n错误答案"
+        in answers[0]["user_scenario"]["instructions"]["task_instructions"]
+    )
+    assert (
+        '"id": "q1"' in answers[0]["user_scenario"]["instructions"]["task_instructions"]
+    )
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert manifest["fixtures"]["mock_lms"] == ("fixtures/mock_lms/environment_db.json")
 
     removed_stage_record = dict(queries[0])
     removed_stage_record["id"] = "legacy-stage0-record"
-    removed_stage_record["source_task_id"] = "S0-99"
+    removed_stage_record["description"] = {
+        **removed_stage_record["description"],
+        "notes": "source_task_id: S0-99",
+    }
     (tmp_path / "tasks/student_queries.json").write_text(
         json.dumps([*queries, removed_stage_record], ensure_ascii=False)
     )
@@ -1030,9 +1131,11 @@ def _assert_student_query_pipeline_output_consistency(tmp_path):
 
     for run_index in range(5):
         result = generator.generate(request)
-        record = save_generation_to_dataset(
+        task = save_generation_to_dataset(
             result, dataset_root, f"consistency-run-{run_index + 1}"
         )
+        normalized_task = task.model_dump(mode="json", exclude_none=True)
+        normalized_task.pop("id")
         stable_results.append(
             {
                 "request": result["request"],
@@ -1041,9 +1144,7 @@ def _assert_student_query_pipeline_output_consistency(tmp_path):
                 "knowledge_profile": result["knowledge_profile"],
                 "ability_profile": result["ability_profile"],
                 "critics": result["critics"],
-                "normalized_kind": record.kind,
-                "normalized_scenario": record.scenario,
-                "normalized_task": record.task,
+                "normalized_task": normalized_task,
             }
         )
         critic_signatures.append(
@@ -1134,9 +1235,9 @@ def _assert_construction_output_contract_is_consistent_across_kinds(tmp_path):
         records.extend(json.loads(path.read_text(encoding="utf-8")))
     key_signatures = [sorted(record) for record in records]
     teacher_record = next(
-        record for record in records if record["kind"] == "teacher_artifact"
+        record for record in records if record["task_type"] == "teacher_lesson_plan"
     )
-    assert teacher_record["student_model"] is None
+    assert "student_model" not in teacher_record["user_scenario"]["instructions"]
     validation = validate_construction_dataset(dataset_root)
     report = {
         "method": {

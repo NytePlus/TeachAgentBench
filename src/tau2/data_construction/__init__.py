@@ -23,7 +23,8 @@ from tau2.data_construction.modules.client import (
     DeepSeekClient,
 )
 from tau2.data_construction.modules.construction_dataset import (
-    ConstructionRecord,
+    convert_dataset_tasks_to_stage2,
+    generation_to_stage2_task,
     migrate_legacy_constructions,
     promote_construction_dataset,
     refresh_normalized_records,
@@ -59,7 +60,8 @@ __all__ = [
     "DEFAULT_DATA_CONSTRUCTION_MODEL",
     "DeepSeekClient",
     "CriticResult",
-    "ConstructionRecord",
+    "convert_dataset_tasks_to_stage2",
+    "generation_to_stage2_task",
     "ConstructedStudent",
     "EDUCATION_REQUEST_ADAPTER",
     "EducationDataGenerator",
