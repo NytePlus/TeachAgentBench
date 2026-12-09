@@ -1,5 +1,6 @@
 """Contracts for the complete teacher- and student-side construction matrix."""
 
+from math import isclose
 from typing import Annotated, Literal, Union
 
 from pydantic import (
@@ -10,6 +11,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from tau2.domains.canvas_tutoring.data_model import AssignmentGradingItem
 
 from ..domains.traits import LearningTraits
 
@@ -119,20 +122,84 @@ class TeacherLessonPlanRequest(TeacherRequestBase):
     available_resources: list[str] = Field(default_factory=list)
 
 
+class HomeworkGradingItem(AssignmentGradingItem):
+    """Submission item with the construction-only reference answer."""
+
+    reference_answer: str = Field(min_length=1)
+
+
 class TeacherGradingRequest(BaseModel):
     """Grade one submission against an explicit task and answer basis."""
 
     model_config = ConfigDict(extra="forbid")
     scenario: Literal["teacher_grading"]
-    learner: LearnerProfile
-    assignment: str = Field(min_length=1)
-    student_submission: str = Field(min_length=1)
-    reference_answer: str = Field(min_length=1)
-    rubric: str = Field(min_length=1)
+    learner: LearnerProfile | None = None
+    course_id: str | None = Field(default=None, min_length=1)
+    student_id: str | None = Field(default=None, min_length=1)
+    assignment_id: str | None = Field(default=None, min_length=1)
+    assignment_number: int | None = Field(default=None, ge=1, strict=True)
+    assignment_items: list[HomeworkGradingItem] | None = Field(
+        default=None, min_length=2
+    )
+    assignment: str | None = Field(default=None, min_length=1)
+    student_submission: str | None = Field(default=None, min_length=1)
+    reference_answer: str | None = Field(default=None, min_length=1)
+    rubric: str | None = Field(default=None, min_length=1)
     max_score: float = Field(gt=0)
     knowledge_points: list[str] = Field(min_length=1)
     ability_targets: list[str] = Field(default_factory=list)
     language: Language = "zh"
+
+    @property
+    def assignment_title(self) -> str | None:
+        """Return the title that identifies the assignment in the LMS."""
+        if self.assignment_number is None:
+            return None
+        return (
+            f"第{self.assignment_number}次作业"
+            if self.language == "zh"
+            else f"Assignment {self.assignment_number}"
+        )
+
+    @model_validator(mode="after")
+    def validate_grading_unit(self):
+        """Validate either a numbered assignment or a historical single item."""
+        single = (
+            self.assignment,
+            self.student_submission,
+            self.reference_answer,
+            self.rubric,
+        )
+        if self.assignment_items is None:
+            if (
+                self.learner is None
+                or self.assignment_id is not None
+                or self.assignment_number is not None
+                or any(value is None for value in single)
+            ):
+                raise ValueError(
+                    "Provide a numbered assignment or all historical grading fields"
+                )
+            return self
+        if (
+            self.assignment_number is None
+            or self.course_id is None
+            or self.student_id is None
+        ):
+            raise ValueError("An assignment requires a number and a single student")
+        if any(value is not None for value in single):
+            raise ValueError(
+                "Use assignment_items exclusively for a numbered assignment"
+            )
+        if [item.item_number for item in self.assignment_items] != list(
+            range(1, len(self.assignment_items) + 1)
+        ):
+            raise ValueError("Assignment item numbers must be consecutive from 1")
+        if not isclose(
+            sum(item.points_possible for item in self.assignment_items), self.max_score
+        ):
+            raise ValueError("Assignment total must equal its item points")
+        return self
 
 
 class TeacherPersonalizedPlanRequest(TeacherRequestBase):

@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import random
+import re
+from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
 from ..domains.tasks import load_education_task_catalog
-from .education_models import EDUCATION_REQUEST_ADAPTER, EducationDataRequest
+from .education_models import (
+    EDUCATION_REQUEST_ADAPTER,
+    EducationDataRequest,
+    TeacherGradingRequest,
+)
 
 FORMAL_SCENARIOS = load_education_task_catalog().scenarios()
+_HOMEWORK_TITLE = re.compile(r"第([1-9][0-9]*)次作业")
 
 
 def _questions(database: dict[str, Any]) -> list[dict[str, Any]]:
@@ -113,6 +120,130 @@ def _improved_profile(profile: dict[str, Any]) -> tuple[dict[str, Any], str, str
         5, after["ability_scores"][ability_id] + 1
     )
     return after, knowledge_point, ability_id
+
+
+def _sample_homework(
+    database: dict[str, Any], rng: random.Random
+) -> TeacherGradingRequest:
+    """Draw a Canvas assignment, then an eligible student's complete submission."""
+    enrollments = {
+        (row["course_id"], row["student_id"])
+        for row in database.get("enrollments", {}).values()
+        if row.get("enrollment_state", "active") == "active"
+    }
+    assignments = defaultdict(list)
+    for row in sorted(
+        database.get("assignment_records", {}).values(),
+        key=lambda row: (row["course_id"], row["assignment_id"], row["student_id"]),
+    ):
+        title = _HOMEWORK_TITLE.fullmatch(row["title"])
+        items = row.get("grading_items") or []
+        if (
+            row["status"] != "submitted"
+            or title is None
+            or len(items) < 2
+            or not row.get("kc_tags")
+            or (row["course_id"], row["student_id"]) not in enrollments
+            or not database.get("students", {})
+            .get(row["student_id"], {})
+            .get("student_model")
+            or any(
+                not str(item.get("reference_answer") or "").strip() for item in items
+            )
+        ):
+            continue
+        request = TeacherGradingRequest(
+            scenario="teacher_grading",
+            course_id=row["course_id"],
+            student_id=row["student_id"],
+            assignment_id=row["assignment_id"],
+            assignment_number=int(title.group(1)),
+            assignment_items=items,
+            max_score=row["max_score"],
+            knowledge_points=row["kc_tags"],
+        )
+        assignments[(request.course_id, request.assignment_id)].append(request)
+    if not assignments:
+        raise ValueError(
+            "No gradable Canvas homework in environment_db.json. "
+            "Run scripts/construct_homework.py to seed simulated submissions."
+        )
+    return rng.choice(assignments[rng.choice(sorted(assignments))])
+
+
+def seed_canvas_homework(database: dict[str, Any], *, count: int, seed: int) -> int:
+    """Add numbered assignments and simulated submissions to the Mock LMS."""
+    if count < 1:
+        raise ValueError("Homework count must be positive")
+    by_course = defaultdict(list)
+    for question in _questions(database):
+        if str(question.get("reference_answer") or "").strip() and question.get(
+            "knowledge_points"
+        ):
+            by_course[question["course_id"]].append(question)
+    students = defaultdict(set)
+    for row in database.get("enrollments", {}).values():
+        student = database.get("students", {}).get(row["student_id"], {})
+        if row.get("enrollment_state", "active") == "active" and student.get(
+            "student_model"
+        ):
+            students[row["course_id"]].add(row["student_id"])
+    if not students:
+        raise ValueError("No actively enrolled simulated students for Canvas homework")
+
+    records = database.get("assignment_records", {})
+    rng = random.Random(seed)
+    additions = {}
+    for course, student_ids in sorted(students.items()):
+        if len(by_course[course]) < 3:
+            raise ValueError(f"Course {course} requires three answer-keyed questions")
+        used = {
+            record["title"]
+            for record in records.values()
+            if record["course_id"] == course
+        }
+        number = 0
+        for _ in range(count):
+            number += 1
+            while f"第{number}次作业" in used:
+                number += 1
+            homework = rng.sample(by_course[course], 3)
+            assignment_id = f"homework-{course}-{number:03d}"
+            for student_id in sorted(student_ids):
+                key = f"{assignment_id}-{student_id}"
+                if key in records:
+                    raise ValueError(f"Homework record already exists: {key}")
+                additions[key] = {
+                    "assignment_id": assignment_id,
+                    "title": f"第{number}次作业",
+                    "course_id": course,
+                    "student_id": student_id,
+                    "week": number,
+                    "due_date": "2026-12-09",
+                    "submitted_at": "2026-12-08T12:00:00Z",
+                    "status": "submitted",
+                    "max_score": 30,
+                    "kc_tags": sorted(
+                        {point for q in homework for point in q["knowledge_points"]}
+                    ),
+                    "grading_items": [
+                        {
+                            "item_number": index,
+                            "question": _question_prompt(question),
+                            "student_answer": (
+                                f"我想到了{question['knowledge_points'][0]}，但没有完成。"
+                                if index == 1
+                                else ""
+                            ),
+                            "reference_answer": str(question["reference_answer"]),
+                            "rubric": "方法2分，推导5分，结论2分，检验1分。按实际作答给分。",
+                            "points_possible": 10,
+                        }
+                        for index, question in enumerate(homework, start=1)
+                    ],
+                }
+    database.setdefault("assignment_records", {}).update(additions)
+    return len(additions)
 
 
 def build_formal_requests(
@@ -235,26 +366,8 @@ def build_formal_requests(
         },
     )
 
-    student = rng.choice(students)
-    question = rng.choice(answered)
-    add(
-        "teacher_grading",
-        student,
-        {
-            "learner": _profile(student),
-            "assignment": _question_prompt(question),
-            "student_submission": (
-                f"我判断这题需要用到{question['knowledge_points'][0]}，"
-                "但没有写出进一步推导和最终答案。"
-            ),
-            "reference_answer": str(question["reference_answer"]),
-            "rubric": "概念与方法2分，关键推导5分，结论2分，检验1分。",
-            "max_score": 10,
-            "knowledge_points": question["knowledge_points"],
-            "ability_targets": _weakest(_profile(student), "ability_scores", 2),
-            "language": "zh",
-        },
-    )
+    grading = _sample_homework(database, rng)
+    requests.append(("teacher_grading", grading.student_id, grading))
 
     student = rng.choice(students)
     add(

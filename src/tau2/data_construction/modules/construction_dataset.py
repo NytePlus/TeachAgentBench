@@ -16,8 +16,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from tau2.data_model.tasks import Task
+from tau2.domains.canvas_tutoring.data_model import AssignmentRecord
 
 from ..measurement.ordinal import five_level_label
+from .education_models import TeacherGradingRequest
 from .transcripts import render_conversation, render_critics
 
 CONSTRUCTION_DATASET_SCHEMA_VERSION = "1.0"
@@ -139,18 +141,69 @@ _REASON_FOR_CALL = {
 }
 
 
+_TEACHER_TASK_REQUESTS = {
+    "teacher_assessment": "请 Agent 根据给定范围、难度和能力目标设计测验或练习，并附参考答案和解题过程。",
+    "teacher_lesson_plan": "请 Agent 为指定主题设计教案，安排讲解、例题、互动和理解检查。",
+    "teacher_grading": "请 Agent 按参考答案和评分规则批改给出的作答，说明得分依据并给出反馈。",
+    "teacher_personalized_plan": "请 Agent 为指定学生制定个性化学习计划，说明阶段目标、活动和进度检查方式。",
+    "teacher_risk_assessment": "请 Agent 根据现有学习记录评估指定对象的学习风险，并给出有依据的干预或跟踪建议。",
+    "teacher_learning_gain": (
+        "请 Agent 查阅指定对象的学习记录，用可比的前测和后测或连续作业评估学习增益。"
+        "如果证据不足，请 Agent 说明缺少哪些数据，并给出后续测量方案。"
+    ),
+}
+
+
 def _task_instruction(
     kind: str,
     request: dict[str, Any],
     task_context: Any | None,
     output: dict[str, Any],
 ) -> str:
-    if kind in {"student_query", "teacher_query"}:
+    if kind == "student_query":
+        query = str(output["query"])
+        scenario = request.get("scenario", "student_task_query")
+        if scenario == "student_task_query":
+            context = request.get("task")
+            introduction = (
+                "I'm working on this problem:"
+                if request.get("language") == "en"
+                else "我在做这道题："
+            )
+        elif scenario == "student_ppt_query":
+            context = request.get("slide_content")
+            introduction = (
+                "I'm looking at this slide:"
+                if request.get("language") == "en"
+                else "我在看这页课件："
+            )
+        else:
+            return query
+        if (
+            isinstance(context, str)
+            and context.strip()
+            and context.strip() not in query
+        ):
+            return f"{introduction}\n{context.strip()}\n\n{query}"
+        return query
+    if kind == "teacher_query":
         return str(output["query"])
     if kind == "student_answer":
         task = json.dumps(task_context, ensure_ascii=False, indent=2)
         answer = output["answer"]
         return f"请检查下面这份学生作答，指出关键问题并给予教学反馈。\n题目：\n{task}\n学生作答：\n{answer}"
+    if request.get("scenario") == "teacher_grading" and request.get("assignment_items"):
+        grading = TeacherGradingRequest.model_validate(request)
+        if grading.language == "en":
+            return (
+                f"Please grade all of {grading.assignment_title} for student "
+                f"{grading.student_id} in {grading.course_id}. Retrieve the submission "
+                "and give item-level scores, feedback, and a total."
+            )
+        return (
+            f"请批改课程 {grading.course_id} 中学生 {grading.student_id} 的"
+            f"{grading.assignment_title}，查阅整份提交，逐题给分并反馈，最后汇报总分。"
+        )
     teacher_request = {
         key: value
         for key, value in request.items()
@@ -178,7 +231,10 @@ def _task_instruction(
             if learner_id:
                 teacher_request["student_id"] = learner_id
     return (
-        "请完成以下教师任务。需要学生信息时，请通过环境工具查询，不要假设未提供的学生状态。\n"
+        _TEACHER_TASK_REQUESTS.get(
+            request.get("scenario"), "请 Agent 完成以下教师任务。"
+        )
+        + "\n需要学生信息时，请 Agent 通过环境工具查询。向 Agent 说明以下任务参数。\n"
         + json.dumps(teacher_request, ensure_ascii=False, indent=2)
     )
 
@@ -221,6 +277,44 @@ def _model_facing_student_model(value: dict[str, Any]) -> dict[str, Any]:
     return model
 
 
+def _grading_initial_state(
+    request: dict[str, Any], task_id: str, created_at: str
+) -> dict[str, Any] | None:
+    if (
+        request.get("scenario") != "teacher_grading"
+        or not request.get("assignment_items")
+        or request.get("assignment_id")
+    ):
+        return None
+    request = TeacherGradingRequest.model_validate(request)
+    assignment_id = f"{task_id}-assignment"
+    assignment = AssignmentRecord(
+        assignment_id=assignment_id,
+        course_id=request.course_id,
+        student_id=request.student_id,
+        title=request.assignment_title,
+        week=request.assignment_number,
+        due_date=created_at,
+        status="submitted",
+        submitted_at=created_at,
+        max_score=request.max_score,
+        kc_tags=request.knowledge_points,
+        grading_items=[
+            item.model_dump(exclude={"reference_answer"})
+            for item in request.assignment_items
+        ],
+    )
+    return {
+        "initialization_data": {
+            "agent_data": {
+                "assignment_records": {
+                    assignment_id: assignment.model_dump(mode="json", exclude_none=True)
+                }
+            }
+        }
+    }
+
+
 def generation_to_stage2_task(
     result: dict[str, Any],
     *,
@@ -244,7 +338,8 @@ def generation_to_stage2_task(
         "reason_for_call": _REASON_FOR_CALL.get(
             scenario, "Complete the supplied education task."
         ),
-        "task_instructions": _task_instruction(kind, request, task_context, output),
+        "task_instructions": result.get("task_instructions")
+        or _task_instruction(kind, request, task_context, output),
     }
     if student_model is not None:
         instructions["student_model"] = _model_facing_student_model(student_model)
@@ -254,6 +349,10 @@ def generation_to_stage2_task(
             "TeachAgentBench data-construction pipeline."
         )
     }
+    if scenario == "teacher_grading" and request.get("assignment_items"):
+        description["purpose"] = (
+            "Retrieve and grade a student's complete homework submission."
+        )
     provenance_id = source_task_id or result.get("task_id")
     if provenance_id is not None:
         description["notes"] = f"source_task_id: {provenance_id}"
@@ -262,6 +361,11 @@ def generation_to_stage2_task(
             "id": task_id,
             "task_type": scenario,
             "description": description,
+            "initial_state": _grading_initial_state(
+                request,
+                task_id,
+                result.get("created_at") or datetime.now(timezone.utc).isoformat(),
+            ),
             "user_scenario": {
                 "persona": (
                     "A student seeking mathematics help."
