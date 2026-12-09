@@ -69,3 +69,68 @@ class DeepSeekClient:
         if not isinstance(content, str) or not content.strip():
             raise ValueError("Provider returned empty text")
         return schema.model_validate_json(content) if schema is not None else content
+
+    def gather_with_tools(
+        self,
+        messages,
+        *,
+        tools,
+        execute_tool,
+        max_rounds=16,
+    ):
+        """Let the model inspect data through tools and return the full transcript."""
+        transcript = [dict(message) for message in messages]
+        observed_calls = []
+        for _ in range(max_rounds):
+            payload = {
+                "model": self.model,
+                "messages": transcript,
+                "tools": tools,
+                "tool_choice": "auto",
+                "temperature": 0.7,
+                "max_tokens": 4096,
+                "thinking": {"type": "disabled"},
+            }
+            response = self.client.post(
+                "https://api.deepseek.com/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json=payload,
+            )
+            response.raise_for_status()
+            raw = response.json()
+            self.calls.append({"request": payload, "response": raw})
+            choice = raw["choices"][0]
+            message = choice["message"]
+            tool_calls = message.get("tool_calls") or []
+            if tool_calls:
+                transcript.append(
+                    {
+                        "role": "assistant",
+                        "content": message.get("content"),
+                        "tool_calls": tool_calls,
+                    }
+                )
+                for tool_call in tool_calls:
+                    function = tool_call["function"]
+                    name = function["name"]
+                    arguments = json.loads(function.get("arguments") or "{}")
+                    result = execute_tool(name, arguments)
+                    observed_calls.append({"name": name, "arguments": arguments})
+                    transcript.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_call["id"],
+                            "content": json.dumps(result, ensure_ascii=False),
+                        }
+                    )
+                continue
+            if choice["finish_reason"] != "stop":
+                raise ValueError(
+                    f"Incomplete provider response: {choice['finish_reason']}"
+                )
+            content = message.get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Provider ended tool research without a summary")
+            transcript.append({"role": "assistant", "content": content})
+            return transcript, observed_calls
+        raise ValueError("Student-model tool research exceeded max_rounds")

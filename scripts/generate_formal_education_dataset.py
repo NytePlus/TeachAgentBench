@@ -65,7 +65,11 @@ def main() -> None:
             continue
         for attempt in range(1, args.max_attempts + 1):
             client = DeepSeekClient(model=args.model)
-            generator = EducationDataGenerator(client, run_critics=args.with_critics)
+            generator = EducationDataGenerator(
+                client,
+                environment_db=database,
+                run_critics=args.with_critics,
+            )
             try:
                 result = generator.generate(request)
                 if (

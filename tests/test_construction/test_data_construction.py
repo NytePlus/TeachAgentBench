@@ -60,6 +60,77 @@ def _critic_content(*, verdict="aligned"):
     )
 
 
+def _teacher_mock_response(body, artifact):
+    """Drive one audited student-model tool loop, artifact call, then critic."""
+    if body.get("tools"):
+        scenario = body["messages"][1]["content"]
+        called = [
+            call["function"]["name"]
+            for message in body["messages"]
+            for call in message.get("tool_calls", [])
+        ]
+        if "Audience: class" in scenario and "list_students" not in called:
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call-list",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "list_students",
+                                        "arguments": '{"course_id":"SH_G10_S1"}',
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ]
+            }
+        if "get_student_model" not in called:
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call-student",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "get_student_model",
+                                        "arguments": '{"student_id":"student-1"}',
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ]
+            }
+        return {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": "查阅完成。"},
+                }
+            ]
+        }
+    is_artifact = any(
+        "Using the tool evidence above" in str(message.get("content") or "")
+        for message in body["messages"]
+    )
+    content = (
+        json.dumps(artifact, ensure_ascii=False) if is_artifact else _critic_content()
+    )
+    return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
+
+
 def _field_selection_content(*, knowledge, abilities):
     return json.dumps(
         {
@@ -139,6 +210,10 @@ def test_configured_task_and_knowledge_catalogs_are_complete():
         "teacher_risk_assessment",
         "teacher_learning_gain",
     )
+    assert tasks.formal_cases() == FORMAL_SCENARIOS
+    assert {
+        audience for task in tasks.teacher_tasks for audience in task.audiences or []
+    } == {"individual", "class"}
     assert len(knowledge.knowledge_points) == 23
     assert "集合的概念与表示" in knowledge.names
     assert tuple(FIVE_LEVEL_LABELS.values()) == (
@@ -1137,6 +1212,27 @@ def _minimal_gaoyi_environment():
     }
 
 
+def _teacher_environment():
+    profile = _learner_payload()
+    student_id = profile.pop("learner_id")
+    database = _minimal_gaoyi_environment()
+    database["students"] = {
+        student_id: {
+            "student_id": student_id,
+            "name": "测试学生",
+            "student_model": {"learner_id": student_id, **profile},
+        }
+    }
+    database["enrollments"] = {
+        "enrollment-1": {
+            "student_id": student_id,
+            "course_id": "SH_G10_S1",
+            "enrollment_state": "active",
+        }
+    }
+    return database
+
+
 def test_rule_based_student_constructor_is_seeded_and_complete(tmp_path):
     database = _minimal_gaoyi_environment()
     first = construct_students(database, count=3, seed=17)
@@ -1167,28 +1263,37 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
     database["students"] = {
         student.student_id: student.model_dump() for student in students
     }
+    database["enrollments"] = {
+        f"enrollment-{student.student_id}": {
+            "student_id": student.student_id,
+            "course_id": "SH_G10_S1",
+            "enrollment_state": "active",
+        }
+        for student in students
+    }
 
     requests = build_formal_requests(database, seed=23)
 
     assert tuple(scenario for scenario, _, _ in requests) == FORMAL_SCENARIOS
-    assert len(requests) == 9
+    assert len(requests) == 13
     student_ids = set(database["students"])
-    class_scenarios = {
-        "teacher_assessment",
-        "teacher_lesson_plan",
-        "teacher_risk_assessment",
-    }
-    for scenario, student_id, request in requests:
-        if scenario in class_scenarios:
+    for case_id, student_id, request in requests:
+        if case_id.endswith("_class"):
             assert student_id is None
             assert request.audience == "class"
-            assert {learner.learner_id for learner in request.learners} == student_ids
+            assert request.student_id is None
         else:
             assert student_id in student_ids
-    grading = next(
-        request for scenario, _, request in requests if scenario == "teacher_grading"
-    )
-    assert grading.learner.learner_id in student_ids
+            if case_id.startswith("teacher_"):
+                assert request.audience == "individual"
+                assert request.student_id == student_id
+        if case_id.startswith("teacher_"):
+            assert not {
+                "learners",
+                "learner",
+                "before",
+                "after",
+            }.intersection(request.model_dump())
 
 
 @pytest.mark.parametrize(
@@ -1198,7 +1303,8 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_assessment",
                 "audience": "individual",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "assessment_type": "practice",
                 "subject": "数学",
                 "scope": "一元二次方程",
@@ -1215,7 +1321,7 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_lesson_plan",
                 "audience": "class",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
                 "subject": "数学",
                 "topic": "配方法",
                 "duration_minutes": 45,
@@ -1226,7 +1332,9 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
         (
             {
                 "scenario": "teacher_grading",
-                "learner": _learner_payload(),
+                "audience": "individual",
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "assignment": "解 x²-1=0",
                 "student_submission": "x=1",
                 "reference_answer": "x=1 或 x=-1",
@@ -1240,7 +1348,8 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_personalized_plan",
                 "audience": "individual",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "subject": "数学",
                 "goal": "pass",
                 "time_horizon_weeks": 4,
@@ -1252,7 +1361,8 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_risk_assessment",
                 "audience": "individual",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "subject": "数学",
                 "observed_evidence": ["连续三次漏写负根"],
             },
@@ -1261,12 +1371,9 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
         (
             {
                 "scenario": "teacher_learning_gain",
+                "audience": "class",
+                "course_id": "SH_G10_S1",
                 "subject": "数学",
-                "before": _learner_payload(),
-                "after": {
-                    **_learner_payload(),
-                    "knowledge_scores": {"一元二次方程": 3},
-                },
                 "observed_evidence": ["后测能独立完成两道迁移题"],
             },
             "TeacherLearningGainRequest",
@@ -1366,23 +1473,14 @@ def test_teacher_assessment_generation_and_quality_critic():
     def handler(http_request):
         body = json.loads(http_request.content)
         payloads.append(body)
-        content = (
-            json.dumps(artifact, ensure_ascii=False)
-            if len(payloads) == 1
-            else _critic_content()
-        )
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
-            },
-        )
+        return httpx.Response(200, json=_teacher_mock_response(body, artifact))
 
     request = EDUCATION_REQUEST_ADAPTER.validate_python(
         {
             "scenario": "teacher_assessment",
             "audience": "individual",
-            "learners": [_learner_payload()],
+            "course_id": "SH_G10_S1",
+            "student_id": "student-1",
             "assessment_type": "practice",
             "subject": "数学",
             "scope": "一元二次方程",
@@ -1397,16 +1495,19 @@ def test_teacher_assessment_generation_and_quality_critic():
     client = DeepSeekClient(
         "test", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-    result = EducationDataGenerator(client).generate(request)
+    result = EducationDataGenerator(
+        client, environment_db=_teacher_environment()
+    ).generate(request)
 
     assert result["artifact"]["items"][0]["correct_answer"] == "x=±1"
     assert result["critics"]["overall_verdict"] == "aligned"
-    assert len(result["api_calls"]) == 2
-    assert payloads[0]["max_tokens"] == 16384
+    assert len(result["api_calls"]) == 4
+    assert payloads[2]["max_tokens"] == 16384
     scenario = payloads[0]["messages"][1]["content"]
     assert scenario.startswith("<education_construction>")
-    assert "A3 条件重构与等价转化: moderate" in scenario
-    assert "处于最近发展区" in scenario
+    assert "Student Id: student-1" in scenario
+    assert "处于最近发展区" not in scenario
+    assert payloads[0]["tools"][1]["function"]["name"] == "get_student_model"
 
 
 @pytest.mark.parametrize(
@@ -1416,7 +1517,7 @@ def test_teacher_assessment_generation_and_quality_critic():
             {
                 "scenario": "teacher_lesson_plan",
                 "audience": "class",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
                 "subject": "数学",
                 "topic": "配方法",
                 "duration_minutes": 45,
@@ -1445,7 +1546,9 @@ def test_teacher_assessment_generation_and_quality_critic():
         (
             {
                 "scenario": "teacher_grading",
-                "learner": _learner_payload(),
+                "audience": "individual",
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "assignment": "解 x²-1=0",
                 "student_submission": "x=1",
                 "reference_answer": "x=1 或 x=-1",
@@ -1468,7 +1571,8 @@ def test_teacher_assessment_generation_and_quality_critic():
             {
                 "scenario": "teacher_personalized_plan",
                 "audience": "individual",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "subject": "数学",
                 "goal": "pass",
                 "time_horizon_weeks": 4,
@@ -1493,7 +1597,8 @@ def test_teacher_assessment_generation_and_quality_critic():
             {
                 "scenario": "teacher_risk_assessment",
                 "audience": "individual",
-                "learners": [_learner_payload()],
+                "course_id": "SH_G10_S1",
+                "student_id": "student-1",
                 "subject": "数学",
                 "observed_evidence": ["连续三次漏写负根"],
             },
@@ -1515,12 +1620,9 @@ def test_teacher_assessment_generation_and_quality_critic():
         (
             {
                 "scenario": "teacher_learning_gain",
+                "audience": "class",
+                "course_id": "SH_G10_S1",
                 "subject": "数学",
-                "before": _learner_payload(),
-                "after": {
-                    **_learner_payload(),
-                    "knowledge_scores": {"一元二次方程": 3},
-                },
                 "observed_evidence": ["后测能独立完成两道迁移题"],
             },
             {
@@ -1539,29 +1641,31 @@ def test_other_teacher_scenarios_generate_structured_artifacts(
     calls = []
 
     def handler(http_request):
-        calls.append(json.loads(http_request.content))
-        content = (
-            json.dumps(artifact, ensure_ascii=False)
-            if len(calls) == 1
-            else _critic_content()
-        )
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"finish_reason": "stop", "message": {"content": content}}]
-            },
-        )
+        body = json.loads(http_request.content)
+        calls.append(body)
+        return httpx.Response(200, json=_teacher_mock_response(body, artifact))
 
     request = EDUCATION_REQUEST_ADAPTER.validate_python(request_payload)
     client = DeepSeekClient(
         "test", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-    result = EducationDataGenerator(client).generate(request)
+    result = EducationDataGenerator(
+        client, environment_db=_teacher_environment()
+    ).generate(request)
 
     assert result["artifact"] == artifact
     assert result["critics"]["overall_verdict"] == "aligned"
-    assert len(result["api_calls"]) == 2
-    assert calls[0]["max_tokens"] == 16384
+    expected_calls = 5 if request.audience == "class" else 4
+    assert len(result["api_calls"]) == expected_calls
+    artifact_call = next(
+        call
+        for call in calls
+        if any(
+            "Using the tool evidence above" in str(message.get("content") or "")
+            for message in call["messages"]
+        )
+    )
+    assert artifact_call["max_tokens"] == 16384
 
 
 @pytest.mark.parametrize(
