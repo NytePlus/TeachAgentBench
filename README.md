@@ -21,23 +21,26 @@ docker compose run --rm runner python scripts/run_benchmark.py --validate-only
 ## 评测
 
 ```bash
-# 离线检查，不调用模型
-docker compose run --rm runner python scripts/run_benchmark.py --validate-only
+# 离线校验 Stage 2 数据集和环境工具，不调用模型
+docker compose run --rm --no-deps runner \
+  python scripts/run_benchmark.py --validate-only
 
-# Stage 0 数据与接口检查
-docker compose run --rm runner python scripts/run_benchmark.py --stage 0 --validate-only
+# 配置 .env 的模型密钥后运行 1 条 Stage 2 任务（会调用模型）
+docker compose run --rm --no-deps runner \
+  python scripts/run_benchmark.py --num-tasks 1
 
-# 配置 .env 的模型密钥后运行单个阶段（会调用模型）
-
-docker compose run --rm runner python scripts/run_benchmark.py --stage 1 --num-tasks 1
-
-docker compose run --rm runner python scripts/run_benchmark.py --stage 2 --num-tasks 1
+# 按任务 ID 运行；可重复传入 --task-id
+docker compose run --rm --no-deps runner \
+  python scripts/run_benchmark.py \
+  --task-id TASK_ID \
+  --num-tasks 1
 
 # 集成与命令行系统测试
-docker compose run --rm runner pytest tests/test_integration tests/test_system -q
+docker compose run --rm --no-deps runner \
+  pytest tests/test_integration tests/test_system -q
 ```
 
-Stage 0 的完整评分仍待迁移学生状态更新和课后测验协议；缺少协议时会在模型调用前报错。Stage 0 默认使用 `teachagent_student`（`dashscope/qwen-max`）学生模拟器；Stage 1/2 使用标准用户模拟器。可用 `--agent-llm`、`--user-llm` 覆盖模型。评测按单并发运行，结果保留在 `data/simulations/teachagentbench/`。
+当前只保留 Stage 2 教学工作流评测。默认使用 `gpt-4.1` 作为被测 agent、`dashscope/qwen-max` 作为用户模拟器；可用 `--agent-llm`、`--user-llm` 覆盖。评测按单并发运行，结果写入 `data/simulations/teachagentbench/stage2_teaching_workflows.json`；可用 `--output-dir` 修改输出目录。
 
 当前评分路径使用 Mock LMS。真实 Canvas 的完整初始化、seed/export 和运行说明见 [Canvas 部署](docs/canvas.md)。真实 Canvas 写操作的自动评分仍需不可变快照适配；目前会明确拒绝，避免重放评测再次修改 LMS。
 
@@ -47,6 +50,7 @@ Stage 0 的完整评分仍待迁移学生状态更新和课后测验协议；缺
 - `data/tau2/domains/edu_agent/`：Hugging Face 数据集 submodule。
 - `vendor/canvas-lms/`：官方 `instructure/canvas-lms` submodule；seed/export 适配位于 `vendor/canvas_docker/`。
 - `docker-compose.yml`：runner、Canvas、jobs、PostgreSQL、Redis 编排。
+- [数据构造工作流](docs/data-construction.md)
 - [迁移与兼容性说明](docs/teachagentbench.md)
 - [测试条件覆盖与证据](docs/teachagentbench-testing.md)
 - [保留的 tau2 上游说明](docs/upstream/tau2-README.md)

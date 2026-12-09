@@ -47,7 +47,7 @@ def test_st002_missing_dataset_reports_recovery(tmp_path):
     assert "git submodule update --init" in result.stderr
 
 
-@pytest.mark.parametrize("args", [("--stage", "3"), ("--num-tasks", "0")])
+@pytest.mark.parametrize("args", [("--stage", "2"), ("--num-tasks", "0")])
 def test_st003_invalid_selection_fails_before_models(args):
     result = run_cli(*args, "--validate-only")
     assert result.returncode != 0

@@ -76,6 +76,16 @@ class CourseEnrollment(BaseModel):
 AssignmentStatus = Literal["assigned", "submitted", "graded", "overdue", "excused"]
 
 
+class AssignmentGradingItem(BaseModel):
+    """One question and the student's response in a submitted assignment."""
+
+    item_number: int = Field(ge=1)
+    question: str = Field(min_length=1)
+    student_answer: str
+    points_possible: float = Field(gt=0)
+    rubric: str = Field(min_length=1)
+
+
 class AssignmentRecord(BaseModel):
     assignment_id: str = Field(
         description="Unique assignment identifier, e.g. 'asgn_001'."
@@ -97,6 +107,9 @@ class AssignmentRecord(BaseModel):
     feedback: Optional[str] = Field(
         default=None, description="Instructor feedback on submission."
     )
+    grading_items: list[AssignmentGradingItem] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     kc_tags: List[str] = Field(
         default_factory=list,
         description="Knowledge Components this assignment covers, e.g. ['chain_rule', 'implicit_differentiation'].",
@@ -111,11 +124,24 @@ class QuizQuestion(BaseModel):
     kc: str = Field(description="Knowledge Component this question targets.")
     text: str = Field(description="Question text.")
     choices: Dict[str, str] = Field(
-        description="Answer choices keyed by letter, e.g. {'A': '...', 'B': '...', 'C': '...', 'D': '...'}."
+        default_factory=dict,
+        description="Answer choices keyed by letter, e.g. {'A': '...', 'B': '...', 'C': '...', 'D': '...'}.",
     )
-    correct_choice: str = Field(
-        description="The letter of the correct answer, e.g. 'B'."
+    correct_choice: Optional[str] = Field(
+        default=None, description="The letter of the correct answer, e.g. 'B'."
     )
+    question_type: Literal[
+        "multiple_choice_question", "essay_question", "short_answer_question"
+    ] = "multiple_choice_question"
+    points_possible: Optional[float] = Field(default=1.0, ge=0)
+    reference_answer: Optional[str] = None
+    reference_analysis: Optional[str] = None
+    review_status: Literal["reviewed", "needs_review"] = "reviewed"
+    review_reasons: List[str] = Field(default_factory=list)
+    source_number: Optional[str] = None
+    source_section: Optional[str] = None
+    source_line: Optional[int] = None
+    assets: List[Dict] = Field(default_factory=list)
 
 
 class QuizRecord(BaseModel):
@@ -127,7 +153,15 @@ class QuizRecord(BaseModel):
         description="Knowledge Components this quiz is designed to assess."
     )
     questions: List[QuizQuestion] = Field(description="Ordered list of quiz questions.")
-    max_score: float = Field(description="Maximum score (equals number of questions).")
+    max_score: Optional[float] = Field(
+        description="Maximum score; null when imported point values need review."
+    )
+    review_status: Literal["reviewed", "needs_review"] = "reviewed"
+    source_document: Optional[str] = None
+    source_files: List[str] = Field(default_factory=list)
+    source_markdown: Optional[str] = None
+    answer_candidates: List[str] = Field(default_factory=list)
+    answer_documents: List[str] = Field(default_factory=list)
 
 
 class QuizAttempt(BaseModel):

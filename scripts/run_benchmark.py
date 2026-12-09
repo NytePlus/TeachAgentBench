@@ -15,7 +15,6 @@ from tau2.domains.edu_agent.dataset import (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("2",), default="2")
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--num-tasks", type=int, default=1)
     parser.add_argument("--task-id", action="append")

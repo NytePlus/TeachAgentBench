@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "student_tasks": [
+    {
+      "scenario": "student_task_query",
+      "name_zh": "针对题目提问",
+      "name_en": "Ask about a task",
+      "description": "学生针对一道具体题目提出求助 query。"
+    },
+    {
+      "scenario": "student_knowledge_query",
+      "name_zh": "针对知识点提问",
+      "name_en": "Ask about a knowledge point",
+      "description": "学生针对一个具体知识点提出理解或应用问题。"
+    },
+    {
+      "scenario": "student_ppt_query",
+      "name_zh": "针对课件提问",
+      "name_en": "Ask about presentation content",
+      "description": "学生针对当前课件页中的内容提出问题。"
+    }
+  ],
+  "teacher_tasks": [
+    {
+      "scenario": "teacher_assessment",
+      "name_zh": "生成测验",
+      "name_en": "Create an assessment",
+      "description": "生成带答案、难度、知识点、能力与 Bloom 层级的测验。"
+    },
+    {
+      "scenario": "teacher_lesson_plan",
+      "name_zh": "生成教案",
+      "name_en": "Create a lesson plan",
+      "description": "生成包含讲解、例题、补漏、认知负荷与互动的教案。"
+    },
+    {
+      "scenario": "teacher_grading",
+      "name_zh": "批改作业",
+      "name_en": "Grade student work",
+      "description": "依据题目、参考答案与评分规则批改学生提交。"
+    },
+    {
+      "scenario": "teacher_personalized_plan",
+      "name_zh": "生成个性化教学计划",
+      "name_en": "Create a personalized plan",
+      "description": "面向及格、优秀或精通目标生成个性化学习计划。"
+    },
+    {
+      "scenario": "teacher_risk_assessment",
+      "name_zh": "识别学习风险",
+      "name_en": "Assess learning risks",
+      "description": "基于已有学习证据识别风险并提出监测方案。"
+    },
+    {
+      "scenario": "teacher_learning_gain",
+      "name_zh": "评估学习增益",
+      "name_en": "Assess learning gain",
+      "description": "比较学生前后状态并区分观察到的变化与因果归因。"
+    }
+  ]
+}
