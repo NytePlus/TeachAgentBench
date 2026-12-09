@@ -140,10 +140,7 @@ def test_configured_task_and_knowledge_catalogs_are_complete():
         "teacher_risk_assessment",
         "teacher_learning_gain",
     )
-    assert tasks.formal_cases() == FORMAL_SCENARIOS
-    assert {
-        audience for task in tasks.teacher_tasks for audience in task.audiences or []
-    } == {"individual", "class"}
+    assert tasks.scenarios() == FORMAL_SCENARIOS
     assert len(knowledge.knowledge_points) == 23
     assert "集合的概念与表示" in knowledge.names
     assert tuple(FIVE_LEVEL_LABELS.values()) == (
@@ -1302,25 +1299,27 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
     requests = build_formal_requests(database, seed=23)
 
     assert tuple(scenario for scenario, _, _ in requests) == FORMAL_SCENARIOS
-    assert len(requests) == 13
+    assert len(requests) == 9
     student_ids = set(database["students"])
-    for case_id, student_id, request in requests:
-        if case_id.endswith("_class"):
+    for scenario, student_id, request in requests:
+        if scenario in {
+            "teacher_assessment",
+            "teacher_lesson_plan",
+            "teacher_risk_assessment",
+        }:
             assert student_id is None
             assert request.audience == "class"
-            assert request.student_id is None
+            assert len(request.learners) == 3
         else:
             assert student_id in student_ids
-            if case_id.startswith("teacher_"):
+            if scenario in {"teacher_personalized_plan"}:
                 assert request.audience == "individual"
-                assert request.student_id == student_id
-        if case_id.startswith("teacher_"):
-            assert not {
-                "learners",
-                "learner",
-                "before",
-                "after",
-            }.intersection(request.model_dump())
+                assert request.learners[0].learner_id == student_id
+            elif scenario == "teacher_grading":
+                assert request.learner.learner_id == student_id
+            elif scenario == "teacher_learning_gain":
+                assert request.before.learner_id == student_id
+                assert request.after.learner_id == student_id
 
 
 @pytest.mark.parametrize(
@@ -1330,8 +1329,7 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_assessment",
                 "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
+                "learners": [_learner_payload()],
                 "assessment_type": "practice",
                 "subject": "数学",
                 "scope": "一元二次方程",
@@ -1348,7 +1346,7 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_lesson_plan",
                 "audience": "class",
-                "course_id": "SH_G10_S1",
+                "learners": [_learner_payload()],
                 "subject": "数学",
                 "topic": "配方法",
                 "duration_minutes": 45,
@@ -1359,9 +1357,7 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
         (
             {
                 "scenario": "teacher_grading",
-                "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
+                "learner": _learner_payload(),
                 "assignment": "解 x²-1=0",
                 "student_submission": "x=1",
                 "reference_answer": "x=1 或 x=-1",
@@ -1375,8 +1371,7 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_personalized_plan",
                 "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
+                "learners": [_learner_payload()],
                 "subject": "数学",
                 "goal": "pass",
                 "time_horizon_weeks": 4,
@@ -1388,8 +1383,7 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
             {
                 "scenario": "teacher_risk_assessment",
                 "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
+                "learners": [_learner_payload()],
                 "subject": "数学",
                 "observed_evidence": ["连续三次漏写负根"],
             },
@@ -1398,8 +1392,8 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
         (
             {
                 "scenario": "teacher_learning_gain",
-                "audience": "class",
-                "course_id": "SH_G10_S1",
+                "before": _learner_payload(),
+                "after": _learner_payload(),
                 "subject": "数学",
                 "observed_evidence": ["后测能独立完成两道迁移题"],
             },
@@ -1462,8 +1456,7 @@ def test_complete_education_request_matrix(payload, expected_type):
         {
             "scenario": "teacher_assessment",
             "audience": "individual",
-            "course_id": "SH_G10_S1",
-            "student_id": "student-1",
+            "learners": [_learner_payload()],
             "assessment_type": "practice",
             "subject": "数学",
             "scope": "一元二次方程",
@@ -1477,7 +1470,7 @@ def test_complete_education_request_matrix(payload, expected_type):
         {
             "scenario": "teacher_lesson_plan",
             "audience": "class",
-            "course_id": "SH_G10_S1",
+            "learners": [_learner_payload()],
             "subject": "数学",
             "topic": "配方法",
             "duration_minutes": 45,
@@ -1485,9 +1478,7 @@ def test_complete_education_request_matrix(payload, expected_type):
         },
         {
             "scenario": "teacher_grading",
-            "audience": "individual",
-            "course_id": "SH_G10_S1",
-            "student_id": "student-1",
+            "learner": _learner_payload(),
             "assignment": "解 x²-1=0",
             "student_submission": "x=1",
             "reference_answer": "x=1 或 x=-1",
@@ -1498,8 +1489,7 @@ def test_complete_education_request_matrix(payload, expected_type):
         {
             "scenario": "teacher_personalized_plan",
             "audience": "individual",
-            "course_id": "SH_G10_S1",
-            "student_id": "student-1",
+            "learners": [_learner_payload()],
             "subject": "数学",
             "goal": "pass",
             "time_horizon_weeks": 4,
@@ -1508,15 +1498,14 @@ def test_complete_education_request_matrix(payload, expected_type):
         {
             "scenario": "teacher_risk_assessment",
             "audience": "individual",
-            "course_id": "SH_G10_S1",
-            "student_id": "student-1",
+            "learners": [_learner_payload()],
             "subject": "数学",
             "observed_evidence": ["连续三次漏写负根"],
         },
         {
             "scenario": "teacher_learning_gain",
-            "audience": "class",
-            "course_id": "SH_G10_S1",
+            "before": _learner_payload(),
+            "after": _learner_payload(),
             "subject": "数学",
             "observed_evidence": ["后测能独立完成两道迁移题"],
         },
@@ -1556,9 +1545,14 @@ def test_teacher_scenarios_generate_only_opening_queries(request_payload, tmp_pa
     assert "tools" not in calls[0]
     task_description = calls[0]["messages"][1]["content"]
     assert task_description.startswith("<teacher_task>")
+    assert "Learner state:" in task_description
+    assert "Knowledge profile:" in task_description
+    assert "Ability levels: very weak, weak, moderate, strong, very strong" in (
+        task_description
+    )
+    assert "Learning and thinking traits:" in task_description
     assert "Knowledge Scores" not in task_description
     assert "Ability Scores" not in task_description
-    assert "Learning Traits" not in task_description
     task = save_generation_to_dataset(result, tmp_path, "teacher-query")
     assert task.task_type == request.scenario
     assert task.user_scenario.persona.startswith("A high-school mathematics teacher")

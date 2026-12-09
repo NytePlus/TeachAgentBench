@@ -68,20 +68,17 @@ class LearnerProfile(ScoredState):
 
 
 class TeacherRequestBase(BaseModel):
-    """Teacher target reference; learner state is retrieved through tools."""
+    """Shared teacher-side audience and language contract."""
 
     model_config = ConfigDict(extra="forbid")
     audience: Literal["individual", "class"]
-    course_id: str = Field(min_length=1)
-    student_id: str | None = Field(default=None, min_length=1)
+    learners: list[LearnerProfile] = Field(min_length=1)
     language: Language = "zh"
 
     @model_validator(mode="after")
     def validate_audience(self):
-        if self.audience == "individual" and self.student_id is None:
-            raise ValueError("Individual audience requires student_id")
-        if self.audience == "class" and self.student_id is not None:
-            raise ValueError("Class audience must not specify student_id")
+        if self.audience == "individual" and len(self.learners) != 1:
+            raise ValueError("Individual audience requires exactly one learner")
         return self
 
 
@@ -122,10 +119,12 @@ class TeacherLessonPlanRequest(TeacherRequestBase):
     available_resources: list[str] = Field(default_factory=list)
 
 
-class TeacherGradingRequest(TeacherRequestBase):
+class TeacherGradingRequest(BaseModel):
     """Grade one submission against an explicit task and answer basis."""
 
+    model_config = ConfigDict(extra="forbid")
     scenario: Literal["teacher_grading"]
+    learner: LearnerProfile
     assignment: str = Field(min_length=1)
     student_submission: str = Field(min_length=1)
     reference_answer: str = Field(min_length=1)
@@ -153,16 +152,26 @@ class TeacherRiskRequest(TeacherRequestBase):
 
     scenario: Literal["teacher_risk_assessment"]
     subject: str = Field(min_length=1)
-    observed_evidence: list[str] = Field(default_factory=list)
+    observed_evidence: list[str] = Field(min_length=1)
     assessment_history: list[str] = Field(default_factory=list)
 
 
-class TeacherLearningGainRequest(TeacherRequestBase):
-    """Assess longitudinal evidence for an individual or a class."""
+class TeacherLearningGainRequest(BaseModel):
+    """Compare before/after states and evidence for one learner."""
 
+    model_config = ConfigDict(extra="forbid")
     scenario: Literal["teacher_learning_gain"]
     subject: str = Field(min_length=1)
-    observed_evidence: list[str] = Field(default_factory=list)
+    before: LearnerProfile
+    after: LearnerProfile
+    observed_evidence: list[str] = Field(min_length=1)
+    language: Language = "zh"
+
+    @model_validator(mode="after")
+    def validate_same_learner(self):
+        if self.before.learner_id != self.after.learner_id:
+            raise ValueError("Before and after states must refer to the same learner")
+        return self
 
 
 class StudentRequestBase(ScoredState):

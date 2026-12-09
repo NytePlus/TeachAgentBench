@@ -9,7 +9,7 @@ from typing import Any
 from ..domains.tasks import load_education_task_catalog
 from .education_models import EDUCATION_REQUEST_ADAPTER, EducationDataRequest
 
-FORMAL_SCENARIOS = load_education_task_catalog().formal_cases()
+FORMAL_SCENARIOS = load_education_task_catalog().scenarios()
 
 
 def _questions(database: dict[str, Any]) -> list[dict[str, Any]]:
@@ -54,6 +54,13 @@ def _profile(student: dict[str, Any]) -> dict[str, Any]:
     return profile
 
 
+def _weakest(profile: dict[str, Any], field: str, count: int) -> list[str]:
+    scores = profile[field]
+    return [
+        key for key, _ in sorted(scores.items(), key=lambda item: (item[1], item[0]))
+    ][:count]
+
+
 def _student_request_base(student: dict[str, Any]) -> dict[str, Any]:
     profile = _profile(student)
     return {
@@ -65,18 +72,47 @@ def _student_request_base(student: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _course_id(database: dict[str, Any], student_id: str) -> str:
-    course_ids = {
-        enrollment["course_id"]
-        for enrollment in database.get("enrollments", {}).values()
-        if enrollment.get("student_id") == student_id
-        and enrollment.get("enrollment_state", "active") == "active"
+def _individual_teacher_base(student: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "audience": "individual",
+        "learners": [_profile(student)],
+        "language": "zh",
     }
-    if len(course_ids) != 1:
-        raise ValueError(
-            f"Expected one active course for {student_id}, found {sorted(course_ids)}"
-        )
-    return next(iter(course_ids))
+
+
+def _class_teacher_base(students: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "audience": "class",
+        "learners": [_profile(student) for student in students],
+        "language": "zh",
+    }
+
+
+def _class_weakest(students: list[dict[str, Any]], field: str, count: int) -> list[str]:
+    profiles = [_profile(student) for student in students]
+    keys = set(profiles[0][field])
+    if any(set(profile[field]) != keys for profile in profiles[1:]):
+        raise ValueError(f"Class learner profiles have inconsistent {field} fields")
+    return sorted(
+        keys,
+        key=lambda key: (
+            sum(profile[field][key] for profile in profiles) / len(profiles),
+            key,
+        ),
+    )[:count]
+
+
+def _improved_profile(profile: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+    after = deepcopy(profile)
+    knowledge_point = _weakest(profile, "knowledge_scores", 1)[0]
+    ability_id = _weakest(profile, "ability_scores", 1)[0]
+    after["knowledge_scores"][knowledge_point] = min(
+        3, after["knowledge_scores"][knowledge_point] + 1
+    )
+    after["ability_scores"][ability_id] = min(
+        5, after["ability_scores"][ability_id] + 1
+    )
+    return after, knowledge_point, ability_id
 
 
 def build_formal_requests(
@@ -100,15 +136,15 @@ def build_formal_requests(
     requests = []
 
     def add(
-        case_id: str,
+        scenario: str,
         student: dict[str, Any] | None,
         payload: dict[str, Any],
     ) -> None:
         request = EDUCATION_REQUEST_ADAPTER.validate_python(
-            {"scenario": payload.pop("scenario", case_id), **payload}
+            {"scenario": scenario, **payload}
         )
         requests.append(
-            (case_id, student["student_id"] if student is not None else None, request)
+            (scenario, student["student_id"] if student is not None else None, request)
         )
 
     student = rng.choice(students)
@@ -159,106 +195,118 @@ def build_formal_requests(
         },
     )
 
-    catalog = load_education_task_catalog()
-    knowledge_points = sorted(
+    knowledge = _class_weakest(students, "knowledge_scores", 2)
+    abilities = _class_weakest(students, "ability_scores", 2)
+    add(
+        "teacher_assessment",
+        None,
         {
-            point
-            for question in answered
-            for point in question.get("knowledge_points", [])
-        }
+            **_class_teacher_base(students),
+            "assessment_type": "practice",
+            "subject": "上海高中数学高一上册",
+            "scope": "；".join(knowledge),
+            "item_count": 3,
+            "duration_minutes": 30,
+            "difficulty_target": 3,
+            "zpd_target": "within",
+            "knowledge_points": knowledge,
+            "ability_targets": abilities,
+            "bloom_levels": ["understand", "apply", "analyze"],
+            "misconception_targets": ["忽略定义的适用条件", "只套公式而不检验结果"],
+        },
     )
-    if not knowledge_points:
-        raise ValueError("Answer-keyed questions contain no knowledge points")
 
-    for task in catalog.teacher_tasks:
-        for audience in task.audiences or []:
-            student = rng.choice(students) if audience == "individual" else None
-            target = {
-                "audience": audience,
-                "course_id": _course_id(database, students[0]["student_id"]),
-                "student_id": student["student_id"] if student else None,
-                "language": "zh",
-            }
-            case_id = f"{task.scenario}_{audience}"
-            if task.scenario == "teacher_assessment":
-                selected = rng.sample(knowledge_points, k=min(2, len(knowledge_points)))
-                payload = {
-                    **target,
-                    "assessment_type": "practice",
-                    "subject": "上海高中数学高一上册",
-                    "scope": "；".join(selected),
-                    "item_count": 3,
-                    "duration_minutes": 30,
-                    "difficulty_target": 3,
-                    "zpd_target": "within",
-                    "knowledge_points": selected,
-                    "ability_targets": ["A1", "A3"],
-                    "bloom_levels": ["understand", "apply", "analyze"],
-                    "misconception_targets": [
-                        "忽略定义的适用条件",
-                        "只套公式而不检验结果",
-                    ],
-                }
-            elif task.scenario == "teacher_lesson_plan":
-                topic = rng.choice(knowledge_points)
-                payload = {
-                    **target,
-                    "subject": "上海高中数学高一上册",
-                    "topic": topic,
-                    "duration_minutes": 45,
-                    "learning_objectives": [
-                        f"解释{topic}的核心概念与适用条件",
-                        f"在一道新题中独立应用{topic}",
-                    ],
-                    "available_resources": ["高一上题库", "板书", "随堂练习"],
-                }
-            elif task.scenario == "teacher_grading":
-                question = rng.choice(answered)
-                payload = {
-                    **target,
-                    "assignment": _question_prompt(question),
-                    "student_submission": (
-                        f"我判断这题需要用到{question['knowledge_points'][0]}，"
-                        "但没有写出进一步推导和最终答案。"
-                    ),
-                    "reference_answer": str(question["reference_answer"]),
-                    "rubric": "概念与方法2分，关键推导5分，结论2分，检验1分。",
-                    "max_score": 10,
-                    "knowledge_points": question["knowledge_points"],
-                    "ability_targets": [],
-                }
-            elif task.scenario == "teacher_personalized_plan":
-                payload = {
-                    **target,
-                    "subject": "上海高中数学高一上册",
-                    "goal": "excellent",
-                    "time_horizon_weeks": 8,
-                    "weekly_minutes": 240,
-                    "constraints": ["每周最多4小时"],
-                    "available_resources": ["高一上题库", "课堂讲义", "错题记录"],
-                }
-            elif task.scenario == "teacher_risk_assessment":
-                payload = {
-                    **target,
-                    "subject": "上海高中数学高一上册",
-                    "observed_evidence": [],
-                    "assessment_history": [
-                        "当前只有规则构造的学生模型，尚无纵向测验记录。"
-                    ],
-                }
-            elif task.scenario == "teacher_learning_gain":
-                payload = {
-                    **target,
-                    "subject": "上海高中数学高一上册",
-                    "observed_evidence": [],
-                }
-            else:
-                raise AssertionError(f"Unsupported teacher scenario: {task.scenario}")
-            add(
-                case_id,
-                student,
-                {"scenario": task.scenario, **payload},
-            )
+    topic = _class_weakest(students, "knowledge_scores", 1)[0]
+    add(
+        "teacher_lesson_plan",
+        None,
+        {
+            **_class_teacher_base(students),
+            "subject": "上海高中数学高一上册",
+            "topic": topic,
+            "duration_minutes": 45,
+            "learning_objectives": [
+                f"解释{topic}的核心概念与适用条件",
+                f"在一道新题中独立应用{topic}",
+            ],
+            "prerequisite_gaps": ["检查与该知识点直接相关的定义和符号理解"],
+            "review_targets": [topic],
+            "available_resources": ["高一上题库", "板书", "随堂练习"],
+        },
+    )
+
+    student = rng.choice(students)
+    question = rng.choice(answered)
+    add(
+        "teacher_grading",
+        student,
+        {
+            "learner": _profile(student),
+            "assignment": _question_prompt(question),
+            "student_submission": (
+                f"我判断这题需要用到{question['knowledge_points'][0]}，"
+                "但没有写出进一步推导和最终答案。"
+            ),
+            "reference_answer": str(question["reference_answer"]),
+            "rubric": "概念与方法2分，关键推导5分，结论2分，检验1分。",
+            "max_score": 10,
+            "knowledge_points": question["knowledge_points"],
+            "ability_targets": _weakest(_profile(student), "ability_scores", 2),
+            "language": "zh",
+        },
+    )
+
+    student = rng.choice(students)
+    add(
+        "teacher_personalized_plan",
+        student,
+        {
+            **_individual_teacher_base(student),
+            "subject": "上海高中数学高一上册",
+            "goal": "excellent",
+            "time_horizon_weeks": 8,
+            "weekly_minutes": 240,
+            "constraints": ["每周最多4小时", "优先补齐低分知识点"],
+            "available_resources": ["高一上题库", "课堂讲义", "错题记录"],
+        },
+    )
+
+    low_knowledge = _class_weakest(students, "knowledge_scores", 2)
+    low_abilities = _class_weakest(students, "ability_scores", 2)
+    add(
+        "teacher_risk_assessment",
+        None,
+        {
+            **_class_teacher_base(students),
+            "subject": "上海高中数学高一上册",
+            "observed_evidence": [
+                "班级规则画像显示"
+                + "、".join(low_knowledge)
+                + "是当前相对薄弱知识点。",
+                f"{low_abilities[0]}与{low_abilities[1]}是班级当前相对薄弱能力。",
+            ],
+            "assessment_history": ["当前仅有全班初始规则画像，尚无纵向测验记录。"],
+        },
+    )
+
+    student = rng.choice(students)
+    before = _profile(student)
+    after, knowledge_point, ability_id = _improved_profile(before)
+    add(
+        "teacher_learning_gain",
+        student,
+        {
+            "subject": "上海高中数学高一上册",
+            "before": before,
+            "after": after,
+            "observed_evidence": [
+                f"后测中{knowledge_point}从原画像等级提升一级。",
+                f"同一任务条件下{ability_id}的行为指标提升一级。",
+                "目前只有一次规则化前后测记录，不能单独归因于某种教学方法。",
+            ],
+            "language": "zh",
+        },
+    )
 
     if tuple(scenario for scenario, _, _ in requests) != FORMAL_SCENARIOS:
         raise AssertionError("Formal construction matrix is incomplete")
