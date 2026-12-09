@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .transcripts import render_conversation, render_critics
 
@@ -46,6 +46,13 @@ class ConstructionRecord(BaseModel):
     critics: dict[str, Any] | None = None
     source_task_id: str | None = None
     audit: AuditFiles
+
+    @model_validator(mode="after")
+    def validate_teacher_student_model(self):
+        """Keep learner targeting in teacher requests, not the student output field."""
+        if self.kind == "teacher_artifact" and self.student_model is not None:
+            raise ValueError("Teacher artifacts must not populate student_model")
+        return self
 
 
 class CollectionEntry(BaseModel):
@@ -229,7 +236,9 @@ def normalize_generation(
         request=request,
         task=_task_context(result, request),
         output=output,
-        student_model=_student_model(result, request),
+        student_model=None
+        if kind == "teacher_artifact"
+        else _student_model(result, request),
         critics=result.get("critics"),
         source_task_id=source_task_id or result.get("task_id"),
         audit=audit,

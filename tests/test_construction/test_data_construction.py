@@ -1058,6 +1058,10 @@ def _assert_construction_output_contract_is_consistent_across_kinds(tmp_path):
     for path in sorted((dataset_root / "tasks").glob("*.json")):
         records.extend(json.loads(path.read_text(encoding="utf-8")))
     key_signatures = [sorted(record) for record in records]
+    teacher_record = next(
+        record for record in records if record["kind"] == "teacher_artifact"
+    )
+    assert teacher_record["student_model"] is None
     validation = validate_construction_dataset(dataset_root)
     report = {
         "method": {
@@ -1169,7 +1173,18 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
     assert tuple(scenario for scenario, _, _ in requests) == FORMAL_SCENARIOS
     assert len(requests) == 9
     student_ids = set(database["students"])
-    assert all(student_id in student_ids for _, student_id, _ in requests)
+    class_scenarios = {
+        "teacher_assessment",
+        "teacher_lesson_plan",
+        "teacher_risk_assessment",
+    }
+    for scenario, student_id, request in requests:
+        if scenario in class_scenarios:
+            assert student_id is None
+            assert request.audience == "class"
+            assert {learner.learner_id for learner in request.learners} == student_ids
+        else:
+            assert student_id in student_ids
     grading = next(
         request for scenario, _, request in requests if scenario == "teacher_grading"
     )

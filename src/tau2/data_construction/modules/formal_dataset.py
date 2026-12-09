@@ -80,6 +80,28 @@ def _individual_teacher_base(student: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _class_teacher_base(students: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "audience": "class",
+        "learners": [_profile(student) for student in students],
+        "language": "zh",
+    }
+
+
+def _class_weakest(students: list[dict[str, Any]], field: str, count: int) -> list[str]:
+    profiles = [_profile(student) for student in students]
+    keys = set(profiles[0][field])
+    if any(set(profile[field]) != keys for profile in profiles[1:]):
+        raise ValueError(f"Class learner profiles have inconsistent {field} fields")
+    return sorted(
+        keys,
+        key=lambda key: (
+            sum(profile[field][key] for profile in profiles) / len(profiles),
+            key,
+        ),
+    )[:count]
+
+
 def _improved_profile(profile: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
     after = deepcopy(profile)
     knowledge_point = _weakest(profile, "knowledge_scores", 1)[0]
@@ -95,7 +117,7 @@ def _improved_profile(profile: dict[str, Any]) -> tuple[dict[str, Any], str, str
 
 def build_formal_requests(
     database: dict[str, Any], *, seed: int = 20261208
-) -> list[tuple[str, str, EducationDataRequest]]:
+) -> list[tuple[str, str | None, EducationDataRequest]]:
     """Create one validated request for every student- and teacher-side scenario."""
     students = sorted(
         database.get("students", {}).values(), key=lambda item: item["student_id"]
@@ -113,11 +135,17 @@ def build_formal_requests(
     rng = random.Random(seed)
     requests = []
 
-    def add(scenario: str, student: dict[str, Any], payload: dict[str, Any]) -> None:
+    def add(
+        scenario: str,
+        student: dict[str, Any] | None,
+        payload: dict[str, Any],
+    ) -> None:
         request = EDUCATION_REQUEST_ADAPTER.validate_python(
             {"scenario": scenario, **payload}
         )
-        requests.append((scenario, student["student_id"], request))
+        requests.append(
+            (scenario, student["student_id"] if student is not None else None, request)
+        )
 
     student = rng.choice(students)
     question = rng.choice(answered)
@@ -167,15 +195,13 @@ def build_formal_requests(
         },
     )
 
-    student = rng.choice(students)
-    profile = _profile(student)
-    knowledge = _weakest(profile, "knowledge_scores", 2)
-    abilities = _weakest(profile, "ability_scores", 2)
+    knowledge = _class_weakest(students, "knowledge_scores", 2)
+    abilities = _class_weakest(students, "ability_scores", 2)
     add(
         "teacher_assessment",
-        student,
+        None,
         {
-            **_individual_teacher_base(student),
+            **_class_teacher_base(students),
             "assessment_type": "practice",
             "subject": "上海高中数学高一上册",
             "scope": "；".join(knowledge),
@@ -190,14 +216,12 @@ def build_formal_requests(
         },
     )
 
-    student = rng.choice(students)
-    profile = _profile(student)
-    topic = _weakest(profile, "knowledge_scores", 1)[0]
+    topic = _class_weakest(students, "knowledge_scores", 1)[0]
     add(
         "teacher_lesson_plan",
-        student,
+        None,
         {
-            **_individual_teacher_base(student),
+            **_class_teacher_base(students),
             "subject": "上海高中数学高一上册",
             "topic": topic,
             "duration_minutes": 45,
@@ -247,21 +271,21 @@ def build_formal_requests(
         },
     )
 
-    student = rng.choice(students)
-    profile = _profile(student)
-    low_knowledge = _weakest(profile, "knowledge_scores", 2)
-    low_abilities = _weakest(profile, "ability_scores", 2)
+    low_knowledge = _class_weakest(students, "knowledge_scores", 2)
+    low_abilities = _class_weakest(students, "ability_scores", 2)
     add(
         "teacher_risk_assessment",
-        student,
+        None,
         {
-            **_individual_teacher_base(student),
+            **_class_teacher_base(students),
             "subject": "上海高中数学高一上册",
             "observed_evidence": [
-                "规则画像显示" + "、".join(low_knowledge) + "尚未稳定独立掌握。",
-                f"{low_abilities[0]}与{low_abilities[1]}是当前相对薄弱能力。",
+                "班级规则画像显示"
+                + "、".join(low_knowledge)
+                + "是当前相对薄弱知识点。",
+                f"{low_abilities[0]}与{low_abilities[1]}是班级当前相对薄弱能力。",
             ],
-            "assessment_history": ["当前仅有初始规则画像，尚无纵向测验记录。"],
+            "assessment_history": ["当前仅有全班初始规则画像，尚无纵向测验记录。"],
         },
     )
 
