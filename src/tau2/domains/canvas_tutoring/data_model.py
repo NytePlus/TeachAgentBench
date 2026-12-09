@@ -76,6 +76,16 @@ class CourseEnrollment(BaseModel):
 AssignmentStatus = Literal["assigned", "submitted", "graded", "overdue", "excused"]
 
 
+class AssignmentGradingItem(BaseModel):
+    """One question and the student's response in a submitted assignment."""
+
+    item_number: int = Field(ge=1)
+    question: str = Field(min_length=1)
+    student_answer: str
+    points_possible: float = Field(gt=0)
+    rubric: str = Field(min_length=1)
+
+
 class AssignmentRecord(BaseModel):
     assignment_id: str = Field(
         description="Unique assignment identifier, e.g. 'asgn_001'."
@@ -96,6 +106,9 @@ class AssignmentRecord(BaseModel):
     max_score: float = Field(default=100.0, description="Maximum possible score.")
     feedback: Optional[str] = Field(
         default=None, description="Instructor feedback on submission."
+    )
+    grading_items: list[AssignmentGradingItem] | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     kc_tags: List[str] = Field(
         default_factory=list,

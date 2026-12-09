@@ -38,6 +38,9 @@ from tau2.data_construction.modules.education_models import (
     EDUCATION_REQUEST_ADAPTER,
     EducationDataRequest,
 )
+from tau2.data_construction.modules.evaluation_criteria import (
+    generate_evaluation_criteria,
+)
 from tau2.data_construction.modules.formal_dataset import (
     FORMAL_SCENARIOS,
     build_formal_requests,
@@ -62,6 +65,7 @@ __all__ = [
     "CriticResult",
     "convert_dataset_tasks_to_stage2",
     "generation_to_stage2_task",
+    "generate_evaluation_criteria",
     "ConstructedStudent",
     "EDUCATION_REQUEST_ADAPTER",
     "EducationDataGenerator",

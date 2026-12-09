@@ -42,12 +42,15 @@ from tau2.data_construction.modules.critics import (
     _knowledge_mastery_state,
     _overall_verdict,
 )
+from tau2.data_construction.modules.formal_dataset import seed_canvas_homework
 from tau2.data_construction.modules.models import StudentAnswer
 from tau2.data_construction.modules.questions import (
     CanvasQuestionBank,
     LocalQuestionBank,
 )
 from tau2.data_construction.modules.transcripts import save_generation
+from tau2.domains.canvas_tutoring.data_model import CanvasDB
+from tau2.domains.edu_agent.tools.analytics_tools import AnalyticsTools
 
 
 def _critic_content(*, verdict="aligned"):
@@ -816,9 +819,12 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
 
     task = save_generation_to_dataset(result, tmp_path, "query-001")
 
+    expected_instructions = (
+        f"我在做这道题：\n{result['request']['task']}\n\n{result['query']}"
+    )
     assert task.id == "query-001"
     assert task.task_type == "student_task_query"
-    assert task.user_scenario.instructions.task_instructions == result["query"]
+    assert task.user_scenario.instructions.task_instructions == expected_instructions
     assert (tmp_path / "manifest.json").exists()
     assert (tmp_path / "schemas/task.schema.json").exists()
     assert (tmp_path / "artifacts/generations/query-001/result.json").exists()
@@ -827,7 +833,10 @@ def test_save_generation_to_dataset_writes_normalized_package(tmp_path):
     task = records[0]
     assert task["id"] == "query-001"
     assert task["task_type"] == "student_task_query"
-    assert task["user_scenario"]["instructions"]["task_instructions"] == result["query"]
+    assert (
+        task["user_scenario"]["instructions"]["task_instructions"]
+        == expected_instructions
+    )
     assert task["evaluation_criteria"]["reward_basis"] == ["NL_ASSERTION"]
     assert "audit" not in task
     assert "output" not in task
@@ -1281,8 +1290,19 @@ def test_rule_based_student_constructor_is_seeded_and_complete(tmp_path):
     assert len(payload["enrollments"]) == 3
 
 
-def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student():
+def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
+    tmp_path,
+):
     database = _minimal_gaoyi_environment()
+    database["quiz_records"]["quiz-1"]["questions"].extend(
+        {
+            "question_id": f"q-{number}",
+            "text": f"列出集合 {{{number}}} 的全部真子集。",
+            "reference_answer": "空集",
+            "knowledge_points": ["集合的概念与表示"],
+        }
+        for number in (2, 3)
+    )
     students = construct_students(database, count=3, seed=17)
     database["students"] = {
         student.student_id: student.model_dump() for student in students
@@ -1296,6 +1316,9 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
         for student in students
     }
 
+    with pytest.raises(ValueError, match="No gradable Canvas homework"):
+        build_formal_requests(database, seed=23)
+    assert seed_canvas_homework(database, count=2, seed=17) == 6
     requests = build_formal_requests(database, seed=23)
 
     assert tuple(scenario for scenario, _, _ in requests) == FORMAL_SCENARIOS
@@ -1316,10 +1339,71 @@ def test_formal_request_matrix_covers_every_scenario_with_a_constructed_student(
                 assert request.audience == "individual"
                 assert request.learners[0].learner_id == student_id
             elif scenario == "teacher_grading":
-                assert request.learner.learner_id == student_id
+                [row] = [
+                    row
+                    for row in database["assignment_records"].values()
+                    if row["assignment_id"] == request.assignment_id
+                    and row["student_id"] == student_id
+                ]
+                assert request.assignment_title == row["title"]
+                assert [item.model_dump() for item in request.assignment_items] == row[
+                    "grading_items"
+                ]
+                grading_request = request
             elif scenario == "teacher_learning_gain":
                 assert request.before.learner_id == student_id
                 assert request.after.learner_id == student_id
+
+    sampled = {
+        request.assignment_id
+        for seed in range(10)
+        for scenario, _, request in build_formal_requests(database, seed=seed)
+        if scenario == "teacher_grading"
+    }
+    assert sampled == {
+        row["assignment_id"] for row in database["assignment_records"].values()
+    }
+
+    def handler(http_request):
+        body = json.loads(http_request.content)
+        assert json.loads(body["messages"][1]["content"]) == {
+            "course_id": grading_request.course_id,
+            "student_id": grading_request.student_id,
+            "assignment_title": grading_request.assignment_title,
+        }
+        query = (
+            f"请在 {grading_request.course_id} 批改学生 {grading_request.student_id} 的"
+            f"{grading_request.assignment_title}，逐题给分和反馈并报告总分。"
+        )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": query}}]
+            },
+        )
+
+    client = DeepSeekClient(
+        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    result = EducationDataGenerator(client).generate(grading_request)
+    task = save_generation_to_dataset(result, tmp_path, "numbered-homework")
+    assert task.user_scenario.instructions.task_instructions == result["query"]
+    assert task.initial_state is None
+    tools = AnalyticsTools(CanvasDB(assignment_records=database["assignment_records"]))
+    [submission] = [
+        row
+        for row in tools.get_assignment_history(
+            grading_request.student_id, grading_request.course_id
+        )
+        if row["assignment_id"] == grading_request.assignment_id
+    ]
+    assert len(submission["grading_items"]) == 3
+    assert all("reference_answer" not in item for item in submission["grading_items"])
+
+    # Legacy generated requests without a persistent assignment can still be replayed.
+    result["request"].pop("assignment_id")
+    task = save_generation_to_dataset(result, tmp_path, "legacy-numbered-homework")
+    assert task.initial_state.initialization_data.agent_data["assignment_records"]
 
 
 @pytest.mark.parametrize(
@@ -1596,7 +1680,9 @@ def test_teacher_scenarios_generate_only_opening_queries(request_payload, tmp_pa
         ),
     ],
 )
-def test_student_knowledge_and_ppt_query_generation(scenario, extra, expected):
+def test_student_knowledge_and_ppt_query_generation(
+    scenario, extra, expected, tmp_path
+):
     payloads = []
 
     def handler(http_request):
@@ -1633,6 +1719,12 @@ def test_student_knowledge_and_ppt_query_generation(scenario, extra, expected):
     assert len(result["api_calls"]) == 5
     assert expected in payloads[0]["messages"][1]["content"]
     assert expected in payloads[1]["messages"][1]["content"]
+    task = save_generation_to_dataset(result, tmp_path, "student-query")
+    instructions = task.user_scenario.instructions.task_instructions
+    if scenario == "student_ppt_query":
+        assert instructions == (
+            f"我在看这页课件：\n{extra['slide_content']}\n\n{result['query']}"
+        )
 
 
 def test_student_query_field_selector_may_omit_an_entire_dimension():

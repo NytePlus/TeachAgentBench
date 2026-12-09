@@ -10,6 +10,7 @@ from tau2.data_construction import (
     DeepSeekClient,
     EducationDataGenerator,
     build_formal_requests,
+    generate_evaluation_criteria,
     save_failure_to_dataset,
     save_generation_to_dataset,
     validate_construction_dataset,
@@ -81,6 +82,7 @@ def main() -> None:
                     and critics["overall_verdict"] != "aligned"
                 ):
                     raise ValueError("Critic rejected generated record as misaligned")
+                result = generate_evaluation_criteria(client, result)
                 save_generation_to_dataset(result, args.output_root, record_id)
             except Exception as exc:
                 failure_id = f"{record_id}-attempt-{attempt}"

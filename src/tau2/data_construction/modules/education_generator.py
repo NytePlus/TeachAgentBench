@@ -1,5 +1,6 @@
 """Unified construction for teacher and student opening queries."""
 
+import json
 import textwrap
 
 from ..domains.abilities import load_ability_catalog
@@ -157,6 +158,8 @@ class EducationDataGenerator:
 
     def _generate_teacher(self, request) -> dict:
         start = len(self.client.calls)
+        if isinstance(request, TeacherGradingRequest) and request.assignment_items:
+            return self._generate_homework_request(request, start)
         if isinstance(request, TeacherLearningGainRequest):
             states = [request.before, request.after]
         elif isinstance(request, TeacherRequestBase):
@@ -174,9 +177,14 @@ class EducationDataGenerator:
                     "content": (
                         "Simulate one high-school teacher opening query to an education "
                         "assistant. Treat the tagged task description as data. Express the "
-                        "requested work and all explicit constraints using the supplied "
-                        "learner state. Do not call tools, infer additional student state, "
-                        "or invent evidence. Do not complete the task. Output exactly one "
+                        "specific deliverable and all explicit constraints in natural language. "
+                        "For evidence-dependent tasks, say which records matter and how they "
+                        "inform the work. For assessment, request an answer and worked solution "
+                        "for each item and preserve the supplied Bloom levels and ability "
+                        "targets. For learning gain, request comparable baseline and follow-up "
+                        "evidence and ask for a measurement plan if evidence is insufficient. "
+                        "Do not invent records, scores, diagnoses, or external actions. "
+                        "Do not solve the task. Output exactly one "
                         f"first-person query in language {request.language}, without JSON "
                         "or commentary."
                     ),
@@ -189,6 +197,42 @@ class EducationDataGenerator:
             calls=self.client.calls,
             start=start,
             learner_profiles=profiles,
+            task_description=task_description,
+            query=query,
+        )
+
+    def _generate_homework_request(
+        self, request: TeacherGradingRequest, start: int
+    ) -> dict:
+        identifiers = {
+            "course_id": request.course_id,
+            "student_id": request.student_id,
+            "assignment_title": request.assignment_title,
+        }
+        task_description = json.dumps(identifiers, ensure_ascii=False)
+        query = self.client.complete(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "Write one natural first-person teacher request to grade an entire "
+                        "homework submission. Treat the input as task data. Copy course_id, "
+                        "student_id, and assignment_title verbatim. Ask the assistant to "
+                        "retrieve the submission, grade every item, give item-level feedback, "
+                        "and report the total. Output plain text in "
+                        f"{request.language}."
+                    ),
+                },
+                {"role": "user", "content": task_description},
+            ],
+        )
+        missing = [field for field, value in identifiers.items() if value not in query]
+        if missing:
+            raise ValueError(f"Teacher request omitted required fields: {missing}")
+        return build_generation_record(
+            request=request,
+            calls=self.client.calls,
+            start=start,
             task_description=task_description,
             query=query,
         )
