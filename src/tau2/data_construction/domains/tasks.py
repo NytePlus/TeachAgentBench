@@ -15,19 +15,6 @@ class EducationTask(BaseModel):
     name_zh: str = Field(min_length=1)
     name_en: str = Field(min_length=1)
     description: str = Field(min_length=1)
-    audiences: list[Literal["individual", "class"]] | None = None
-
-    @model_validator(mode="after")
-    def validate_audiences(self):
-        """Require an explicit, duplicate-free audience dimension for teachers."""
-        if self.scenario.startswith("student_") and self.audiences is not None:
-            raise ValueError("Student tasks must not declare teacher audiences")
-        if self.scenario.startswith("teacher_"):
-            if not self.audiences:
-                raise ValueError("Teacher tasks must declare at least one audience")
-            if len(self.audiences) != len(set(self.audiences)):
-                raise ValueError("Teacher task audiences must be unique")
-        return self
 
 
 class EducationTaskCatalog(BaseModel):
@@ -41,8 +28,8 @@ class EducationTaskCatalog(BaseModel):
     @model_validator(mode="after")
     def validate_catalog(self):
         """Reject duplicate or incorrectly grouped scenarios."""
-        if self.schema_version != "1.1":
-            raise ValueError("Education task catalog must use schema 1.1")
+        if self.schema_version != "1.0":
+            raise ValueError("Education task catalog must use schema 1.0")
         student_ids = [item.scenario for item in self.student_tasks]
         teacher_ids = [item.scenario for item in self.teacher_tasks]
         if any(not item.startswith("student_") for item in student_ids):
@@ -65,16 +52,6 @@ class EducationTaskCatalog(BaseModel):
         else:
             tasks = [*self.student_tasks, *self.teacher_tasks]
         return tuple(item.scenario for item in tasks)
-
-    def formal_cases(self) -> tuple[str, ...]:
-        """Return student scenarios plus configured teacher audience cases."""
-        student_cases = [item.scenario for item in self.student_tasks]
-        teacher_cases = [
-            f"{item.scenario}_{audience}"
-            for item in self.teacher_tasks
-            for audience in item.audiences or []
-        ]
-        return tuple([*student_cases, *teacher_cases])
 
 
 def load_education_task_catalog(

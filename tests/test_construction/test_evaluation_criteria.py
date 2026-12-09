@@ -8,6 +8,7 @@ import pytest
 from tau2.data_construction import (
     DeepSeekClient,
     generate_evaluation_criteria,
+    refresh_normalized_records,
     save_generation_to_dataset,
 )
 from tau2.data_model.tasks import Task
@@ -37,10 +38,14 @@ def _generated_checks():
 
 
 def _generate(checks):
+    instructions = "请根据 math 课程的 diagnostic 记录设计三道题并上传测验。"
+
     def reply(request):
         payload = json.loads(request.content)
         task = json.loads(payload["messages"][1]["content"])
         assert task["task_data"]["request"]["course_id"] == "math"
+        assert task["task_data"]["query"] == instructions
+        assert "artifact" not in task["task_data"]
         assert any(
             entry.startswith("get_quiz_statistics(")
             for entry in task["available_canvas_tools"]
@@ -71,6 +76,7 @@ def _generate(checks):
                 "scope": "Use the diagnostic results and upload a quiz.",
             },
             "artifact": {"title": "Diagnostic follow-up"},
+            "query": instructions,
         },
     )
 
@@ -78,7 +84,8 @@ def _generate(checks):
 def test_generated_criteria_round_trip_and_apply_ordering(tmp_path):
     result = _generate(_generated_checks())
     save_generation_to_dataset(result, tmp_path, "assessment")
-    [row] = json.loads((tmp_path / "tasks/teacher_artifacts.json").read_bytes())
+    assert refresh_normalized_records(tmp_path) == 1
+    [row] = json.loads((tmp_path / "tasks/teacher_queries.json").read_bytes())
     task = Task.model_validate(row)
     assert row["evaluation_criteria"]["reward_basis"] == [
         "NL_ASSERTION",
@@ -87,7 +94,7 @@ def test_generated_criteria_round_trip_and_apply_ordering(tmp_path):
     ]
     assert "message" not in row["evaluation_criteria"]["env_assertions"][0]
     assert "student_model" not in row["user_scenario"]["instructions"]
-    assert '"student_id"' not in task.user_scenario.instructions.task_instructions
+    assert task.user_scenario.instructions.task_instructions == result["query"]
     audit = tmp_path / "artifacts/generations/assessment/result.json"
     assert len(json.loads(audit.read_bytes())["api_calls"]) == 1
 

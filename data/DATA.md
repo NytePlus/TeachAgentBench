@@ -38,7 +38,7 @@ constructions/
 ├── tasks/
 │   ├── student_queries.json
 │   ├── student_answers.json
-│   └── teacher_artifacts.json
+│   └── teacher_queries.json
 ├── policies/
 ├── skills/
 ├── fixtures/
@@ -54,10 +54,10 @@ constructions/
     └── legacy/
 ```
 
-`tasks/` 保存规范化的候选记录，包括学生状态、query、answer、教师产物和 critic
-结论；`artifacts/` 保存完整 API 对话、TXT、失败记录、稳定性实验及历史原始文件。
-每条候选记录必须引用其审计文件。manifest 必须记录各 task collection 的数量和
-SHA-256。
+`tasks/` 中的每条候选数据必须使用与 Stage 2 相同的 tau2 `Task` schema，且不得
+显式保存值为 `null` 的可选字段。学生状态、生成结果、critic 结论和完整 API
+对话保存在 `artifacts/`；任务 ID 与 `artifacts/generations/<task-id>/` 对应。
+manifest 必须记录各 task collection 的数量和 SHA-256。
 
 Canvas 相关的可移植数据必须位于对应数据集根目录的 `fixtures/` 中：
 

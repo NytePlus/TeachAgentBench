@@ -12,7 +12,7 @@ def build_generation_record(
     return {
         "schema_version": "1.4",
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "request": request.model_dump(),
+        "request": request.model_dump(mode="json", exclude_none=True),
         **generated,
         "api_calls": calls[start:],
     }

@@ -183,9 +183,15 @@ def generate_evaluation_criteria(client, result: dict[str, Any]) -> dict[str, An
     assertions, tools = _tool_catalog()
     context = {
         field: result[field]
-        for field in ("request", "question", "query", "answer", "artifact")
+        for field in ("request", "question", "query", "answer", "task_instructions")
         if field in result
     }
+    if (
+        "task_instructions" not in context
+        and "query" not in context
+        and "artifact" in result
+    ):
+        context["artifact"] = result["artifact"]
     start = len(client.calls)
     criteria = client.complete(
         [
@@ -199,6 +205,15 @@ def generate_evaluation_criteria(client, result: dict[str, Any]) -> dict[str, An
                     "real task identifiers. Use env_type assistant. Write concise, "
                     "independent pass conditions for an LLM judge of the agent's "
                     "reply. Check correctness and every substantive user requirement. "
+                    "Use task_instructions or the opening query as the concrete request and "
+                    "use the structured request for factual context. For teacher "
+                    "tasks, evaluate the assistant's fulfillment of the teacher's request. "
+                    "A request to grade supplied work is a request to report the score "
+                    "and feedback in the reply unless it explicitly asks to submit the "
+                    "grade in Canvas. Never use invented or placeholder tool arguments. "
+                    "For numbered homework, check every item (including blanks), "
+                    "item-level feedback, and the total. The assistant can obtain the "
+                    "full submission from get_assignment_history or get_grade_report. "
                     "Allow equivalent correct answers and strategies. Treat generated "
                     "examples as non-authoritative, and a supplied student answer as "
                     "work to diagnose. Add process constraints for required Canvas tool "

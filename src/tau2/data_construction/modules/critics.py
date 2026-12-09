@@ -1,6 +1,5 @@
 """Independent critics for profile-conditioned synthetic student data."""
 
-import json
 import textwrap
 from typing import Literal
 
@@ -256,56 +255,3 @@ def critique_student_answer(
         "overall_verdict": _overall_verdict(results),
         **results,
     }
-
-
-def critique_teacher_artifact(
-    client,
-    *,
-    scenario: str,
-    requirements: str,
-    artifact: dict,
-) -> dict:
-    """Evaluate a structured teacher artifact against its explicit requirements."""
-    criteria = {
-        "teacher_assessment": (
-            "Check answer correctness, solution validity, requested difficulty and ZPD "
-            "alignment, knowledge and ability coverage, Bloom-level coverage, and whether "
-            "multiple-choice distractors represent plausible misconceptions."
-        ),
-        "teacher_lesson_plan": (
-            "Check conceptual clarity, completeness of worked examples, prerequisite repair "
-            "and review, cognitive-load management, interaction, checks for understanding, "
-            "and feasibility within the requested duration."
-        ),
-        "teacher_grading": (
-            "Check the score and analysis against the assignment, reference answer, rubric, "
-            "and submission. Feedback must be specific, fair, and actionable."
-        ),
-        "teacher_personalized_plan": (
-            "Check that the plan is genuinely personalized, feasible within the time and "
-            "resource constraints, measurable, adaptive, and appropriate for the requested "
-            "pass, excellent, or mastery goal."
-        ),
-        "teacher_risk_assessment": (
-            "Check that every risk is supported by supplied evidence, avoids unsupported "
-            "medical or psychological diagnosis, identifies protective factors, and gives "
-            "proportionate monitoring actions and limitations."
-        ),
-        "teacher_learning_gain": (
-            "Check that stated changes follow from the before/after states and evidence, "
-            "distinguish observed gain from causal attribution, and report uncertainty."
-        ),
-    }[scenario]
-    result = _run_critic(
-        client,
-        instruction=criteria,
-        critic_input=_tagged_input(
-            task_label="Construction requirements",
-            task=requirements,
-            output_label="Generated teacher artifact",
-            output=json.dumps(artifact, ensure_ascii=False, indent=2),
-            state_label="Artifact type",
-            state=scenario,
-        ),
-    )
-    return {"overall_verdict": result["verdict"], "quality": result}

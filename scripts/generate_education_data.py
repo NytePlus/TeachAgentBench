@@ -1,7 +1,6 @@
-"""Generate any supported teacher artifact or student opening-query scenario."""
+"""Generate any supported teacher or student opening-query scenario."""
 
 import argparse
-import json
 from pathlib import Path
 
 from tau2.data_construction import (
@@ -28,12 +27,6 @@ def main():
         help="Unique candidate ID; output is packaged under data/constructions",
     )
     parser.add_argument("--abilities", type=Path)
-    parser.add_argument(
-        "--environment",
-        type=Path,
-        default=DATASET_ROOT / "fixtures/mock_lms/environment_db.json",
-        help="Mock LMS fixture used by teacher-side student lookup tools",
-    )
     parser.add_argument("--model", default=DEFAULT_DATA_CONSTRUCTION_MODEL)
     args = parser.parse_args()
     request = EDUCATION_REQUEST_ADAPTER.validate_json(args.request.read_text())
@@ -41,11 +34,6 @@ def main():
     generator = EducationDataGenerator(
         client=client,
         catalog=load_ability_catalog(args.abilities),
-        environment_db=(
-            json.loads(args.environment.read_text(encoding="utf-8"))
-            if request.scenario.startswith("teacher_")
-            else None
-        ),
     )
     try:
         result = generate_evaluation_criteria(client, generator.generate(request))
@@ -62,11 +50,7 @@ def main():
         )
         raise
     save_generation_to_dataset(result, DATASET_ROOT, args.record_id)
-    print(
-        result["query"]
-        if "query" in result
-        else json.dumps(result["artifact"], ensure_ascii=False, indent=2)
-    )
+    print(result["query"])
 
 
 if __name__ == "__main__":
