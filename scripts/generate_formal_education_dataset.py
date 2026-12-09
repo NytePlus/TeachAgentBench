@@ -17,7 +17,7 @@ from tau2.data_construction import (
 
 
 def main() -> None:
-    """Generate the nine-scenario matrix, optionally requiring critic alignment."""
+    """Generate the formal scenario matrix, optionally requiring critic alignment."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--environment",
@@ -37,7 +37,10 @@ def main() -> None:
     parser.add_argument(
         "--with-critics",
         action="store_true",
-        help="Run and require critics; omitted for the initial formal generation",
+        help=(
+            "Run and require critics for student queries; teacher construction only "
+            "produces opening queries"
+        ),
     )
     args = parser.parse_args()
     if args.max_attempts < 1:
@@ -67,14 +70,15 @@ def main() -> None:
             client = DeepSeekClient(model=args.model)
             generator = EducationDataGenerator(
                 client,
-                environment_db=database,
                 run_critics=args.with_critics,
             )
             try:
                 result = generator.generate(request)
+                critics = result.get("critics")
                 if (
                     args.with_critics
-                    and result["critics"]["overall_verdict"] != "aligned"
+                    and critics is not None
+                    and critics["overall_verdict"] != "aligned"
                 ):
                     raise ValueError("Critic rejected generated record as misaligned")
                 save_generation_to_dataset(result, args.output_root, record_id)

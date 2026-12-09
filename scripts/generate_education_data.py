@@ -1,7 +1,6 @@
-"""Generate any supported teacher artifact or student opening-query scenario."""
+"""Generate any supported teacher or student opening-query scenario."""
 
 import argparse
-import json
 from pathlib import Path
 
 from tau2.data_construction import (
@@ -50,11 +49,7 @@ def main():
         )
         raise
     save_generation_to_dataset(result, DATASET_ROOT, args.record_id)
-    print(
-        result["query"]
-        if "query" in result
-        else json.dumps(result["artifact"], ensure_ascii=False, indent=2)
-    )
+    print(result["query"])
 
 
 if __name__ == "__main__":

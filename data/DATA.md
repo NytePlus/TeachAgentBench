@@ -38,7 +38,7 @@ constructions/
 ├── tasks/
 │   ├── student_queries.json
 │   ├── student_answers.json
-│   └── teacher_artifacts.json
+│   └── teacher_queries.json
 ├── policies/
 ├── skills/
 ├── fixtures/

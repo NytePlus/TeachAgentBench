@@ -61,77 +61,6 @@ def _critic_content(*, verdict="aligned"):
     )
 
 
-def _teacher_mock_response(body, artifact):
-    """Drive one audited student-model tool loop, artifact call, then critic."""
-    if body.get("tools"):
-        scenario = body["messages"][1]["content"]
-        called = [
-            call["function"]["name"]
-            for message in body["messages"]
-            for call in message.get("tool_calls", [])
-        ]
-        if "Audience: class" in scenario and "list_students" not in called:
-            return {
-                "choices": [
-                    {
-                        "finish_reason": "tool_calls",
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [
-                                {
-                                    "id": "call-list",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "list_students",
-                                        "arguments": '{"course_id":"SH_G10_S1"}',
-                                    },
-                                }
-                            ],
-                        },
-                    }
-                ]
-            }
-        if "get_student_model" not in called:
-            return {
-                "choices": [
-                    {
-                        "finish_reason": "tool_calls",
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [
-                                {
-                                    "id": "call-student",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "get_student_model",
-                                        "arguments": '{"student_id":"student-1"}',
-                                    },
-                                }
-                            ],
-                        },
-                    }
-                ]
-            }
-        return {
-            "choices": [
-                {
-                    "finish_reason": "stop",
-                    "message": {"role": "assistant", "content": "查阅完成。"},
-                }
-            ]
-        }
-    is_artifact = any(
-        "Using the tool evidence above" in str(message.get("content") or "")
-        for message in body["messages"]
-    )
-    content = (
-        json.dumps(artifact, ensure_ascii=False) if is_artifact else _critic_content()
-    )
-    return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
-
-
 def _field_selection_content(*, knowledge, abilities):
     return json.dumps(
         {
@@ -1223,7 +1152,7 @@ def _assert_construction_output_contract_is_consistent_across_kinds(tmp_path):
                 "scenario": "teacher_lesson_plan",
                 "topic": "等价关系",
             },
-            "artifact": {"title": "等价关系教案"},
+            "query": "请为等价关系设计一份教案。",
             "api_calls": [],
         },
     }
@@ -1244,7 +1173,7 @@ def _assert_construction_output_contract_is_consistent_across_kinds(tmp_path):
             "record_kinds": [
                 "student_query",
                 "student_answer",
-                "teacher_artifact",
+                "teacher_query",
             ],
             "comparison": "exact normalized top-level key set",
             "live_api": False,
@@ -1311,27 +1240,6 @@ def _minimal_gaoyi_environment():
             }
         },
     }
-
-
-def _teacher_environment():
-    profile = _learner_payload()
-    student_id = profile.pop("learner_id")
-    database = _minimal_gaoyi_environment()
-    database["students"] = {
-        student_id: {
-            "student_id": student_id,
-            "name": "测试学生",
-            "student_model": {"learner_id": student_id, **profile},
-        }
-    }
-    database["enrollments"] = {
-        "enrollment-1": {
-            "student_id": student_id,
-            "course_id": "SH_G10_S1",
-            "enrollment_state": "active",
-        }
-    }
-    return database
 
 
 def test_rule_based_student_constructor_is_seeded_and_complete(tmp_path):
@@ -1530,53 +1438,9 @@ def test_complete_education_request_matrix(payload, expected_type):
     assert type(request).__name__ == expected_type
 
 
-def test_teacher_assessment_generation_and_quality_critic():
-    payloads = []
-    artifact = {
-        "title": "一元二次方程练习",
-        "instructions": "写出过程。",
-        "items": [
-            {
-                "item_id": "1",
-                "question_type": "multiple_choice",
-                "prompt": "方程 x²-1=0 的解是？",
-                "options": ["x=1", "x=-1", "x=±1"],
-                "correct_answer": "x=±1",
-                "solution": "因式分解为 (x-1)(x+1)=0。",
-                "difficulty": 3,
-                "zpd_alignment": "within",
-                "knowledge_points": ["一元二次方程"],
-                "bloom_level": "apply",
-                "ability_targets": ["A3"],
-                "distractors": [
-                    {"text": "x=1", "misconception": "只保留一个根"},
-                    {"text": "x=-1", "misconception": "只保留一个根"},
-                ],
-            },
-            {
-                "item_id": "2",
-                "question_type": "worked_response",
-                "prompt": "比较两种解法并判断哪种更便于验算。",
-                "options": [],
-                "correct_answer": "因式分解更直接。",
-                "solution": "比较步骤并代回检查。",
-                "difficulty": 3,
-                "zpd_alignment": "within",
-                "knowledge_points": ["一元二次方程"],
-                "bloom_level": "analyze",
-                "ability_targets": ["A12"],
-                "distractors": [],
-            },
-        ],
-        "coverage_summary": "覆盖应用、分析及两个目标能力。",
-    }
-
-    def handler(http_request):
-        body = json.loads(http_request.content)
-        payloads.append(body)
-        return httpx.Response(200, json=_teacher_mock_response(body, artifact))
-
-    request = EDUCATION_REQUEST_ADAPTER.validate_python(
+@pytest.mark.parametrize(
+    "request_payload",
+    [
         {
             "scenario": "teacher_assessment",
             "audience": "individual",
@@ -1591,182 +1455,98 @@ def test_teacher_assessment_generation_and_quality_critic():
             "knowledge_points": ["一元二次方程"],
             "ability_targets": ["A3", "A12"],
             "bloom_levels": ["apply", "analyze"],
-        }
-    )
-    client = DeepSeekClient(
-        "test", client=httpx.Client(transport=httpx.MockTransport(handler))
-    )
-    result = EducationDataGenerator(
-        client, environment_db=_teacher_environment()
-    ).generate(request)
-
-    assert result["artifact"]["items"][0]["correct_answer"] == "x=±1"
-    assert result["critics"]["overall_verdict"] == "aligned"
-    assert len(result["api_calls"]) == 4
-    assert payloads[2]["max_tokens"] == 16384
-    scenario = payloads[0]["messages"][1]["content"]
-    assert scenario.startswith("<education_construction>")
-    assert "Student Id: student-1" in scenario
-    assert "处于最近发展区" not in scenario
-    assert payloads[0]["tools"][1]["function"]["name"] == "get_student_model"
-
-
-@pytest.mark.parametrize(
-    "request_payload,artifact",
-    [
-        (
-            {
-                "scenario": "teacher_lesson_plan",
-                "audience": "class",
-                "course_id": "SH_G10_S1",
-                "subject": "数学",
-                "topic": "配方法",
-                "duration_minutes": 45,
-                "learning_objectives": ["能用配方法解方程"],
-            },
-            {
-                "title": "配方法",
-                "objectives": ["完成平方"],
-                "concept_explanation": "通过加减同一个数形成完全平方。",
-                "worked_examples": ["x²+6x+5=0 的完整演算"],
-                "prerequisite_repair": ["复习完全平方公式"],
-                "review_plan": ["次日检索练习"],
-                "segments": [
-                    {
-                        "minutes": 45,
-                        "objective": "理解并应用配方法",
-                        "teacher_actions": ["示范后逐步撤除支架"],
-                        "learner_actions": ["完成例题并解释加减项"],
-                        "checks_for_understanding": ["解释为什么要同时减9"],
-                        "cognitive_load_notes": "一次只引入一个变换。",
-                    }
-                ],
-                "exit_check": "独立完成一道迁移题。",
-            },
-        ),
-        (
-            {
-                "scenario": "teacher_grading",
-                "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
-                "assignment": "解 x²-1=0",
-                "student_submission": "x=1",
-                "reference_answer": "x=1 或 x=-1",
-                "rubric": "两根各 5 分",
-                "max_score": 10,
-                "knowledge_points": ["一元二次方程"],
-            },
-            {
-                "score": 5,
-                "max_score": 10,
-                "correctness_analysis": "只写出了一个根。",
-                "rubric_breakdown": ["正根 5 分；负根缺失 0 分"],
-                "misconceptions": ["忽略负根"],
-                "ability_evidence": [],
-                "feedback_to_student": "因式分解后要分别令两个因式为零。",
-                "next_steps": ["补做含两个实根的题目"],
-            },
-        ),
-        (
-            {
-                "scenario": "teacher_personalized_plan",
-                "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
-                "subject": "数学",
-                "goal": "pass",
-                "time_horizon_weeks": 4,
-                "weekly_minutes": 180,
-            },
-            {
-                "diagnosis": "基础概念位于最近发展区。",
-                "goal_interpretation": "优先达到核心题稳定得分。",
-                "phases": [
-                    {
-                        "weeks": "1-4",
-                        "objectives": ["掌握三种基本解法"],
-                        "activities": ["每周三次间隔练习"],
-                        "success_criteria": ["核心题正确率达到80%"],
-                    }
-                ],
-                "assessment_schedule": ["每周末小测"],
-                "adaptation_rules": ["连续两次达标后提高迁移难度"],
-            },
-        ),
-        (
-            {
-                "scenario": "teacher_risk_assessment",
-                "audience": "individual",
-                "course_id": "SH_G10_S1",
-                "student_id": "student-1",
-                "subject": "数学",
-                "observed_evidence": ["连续三次漏写负根"],
-            },
-            {
-                "overall_level": "medium",
-                "risks": [
-                    {
-                        "risk": "重复遗漏多解",
-                        "severity": "medium",
-                        "evidence": ["连续三次漏写负根"],
-                        "action": "加入解的个数检查清单",
-                    }
-                ],
-                "protective_factors": ["愿意验算"],
-                "monitoring_plan": ["记录未来四次多解题表现"],
-                "limitations": ["证据仅来自三次作业"],
-            },
-        ),
-        (
-            {
-                "scenario": "teacher_learning_gain",
-                "audience": "class",
-                "course_id": "SH_G10_S1",
-                "subject": "数学",
-                "observed_evidence": ["后测能独立完成两道迁移题"],
-            },
-            {
-                "knowledge_changes": ["从需支架提升为可独立完成"],
-                "ability_changes": ["现有证据不足以确认能力等级变化"],
-                "evidence": ["后测能独立完成两道迁移题"],
-                "overall_assessment": "观察到知识掌握提升。",
-                "attribution_caveats": ["不能仅据前后测断言因果"],
-            },
-        ),
+        },
+        {
+            "scenario": "teacher_lesson_plan",
+            "audience": "class",
+            "course_id": "SH_G10_S1",
+            "subject": "数学",
+            "topic": "配方法",
+            "duration_minutes": 45,
+            "learning_objectives": ["能用配方法解方程"],
+        },
+        {
+            "scenario": "teacher_grading",
+            "audience": "individual",
+            "course_id": "SH_G10_S1",
+            "student_id": "student-1",
+            "assignment": "解 x²-1=0",
+            "student_submission": "x=1",
+            "reference_answer": "x=1 或 x=-1",
+            "rubric": "两根各 5 分",
+            "max_score": 10,
+            "knowledge_points": ["一元二次方程"],
+        },
+        {
+            "scenario": "teacher_personalized_plan",
+            "audience": "individual",
+            "course_id": "SH_G10_S1",
+            "student_id": "student-1",
+            "subject": "数学",
+            "goal": "pass",
+            "time_horizon_weeks": 4,
+            "weekly_minutes": 180,
+        },
+        {
+            "scenario": "teacher_risk_assessment",
+            "audience": "individual",
+            "course_id": "SH_G10_S1",
+            "student_id": "student-1",
+            "subject": "数学",
+            "observed_evidence": ["连续三次漏写负根"],
+        },
+        {
+            "scenario": "teacher_learning_gain",
+            "audience": "class",
+            "course_id": "SH_G10_S1",
+            "subject": "数学",
+            "observed_evidence": ["后测能独立完成两道迁移题"],
+        },
     ],
 )
-def test_other_teacher_scenarios_generate_structured_artifacts(
-    request_payload, artifact
-):
+def test_teacher_scenarios_generate_only_opening_queries(request_payload, tmp_path):
     calls = []
+    generated_query = "请根据任务要求完成这项教学工作；需要时请自行查询相关数据。"
 
     def handler(http_request):
         body = json.loads(http_request.content)
         calls.append(body)
-        return httpx.Response(200, json=_teacher_mock_response(body, artifact))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": generated_query},
+                    }
+                ]
+            },
+        )
 
     request = EDUCATION_REQUEST_ADAPTER.validate_python(request_payload)
     client = DeepSeekClient(
         "test", client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-    result = EducationDataGenerator(
-        client, environment_db=_teacher_environment()
-    ).generate(request)
+    result = EducationDataGenerator(client).generate(request)
 
-    assert result["artifact"] == artifact
-    assert result["critics"]["overall_verdict"] == "aligned"
-    expected_calls = 5 if request.audience == "class" else 4
-    assert len(result["api_calls"]) == expected_calls
-    artifact_call = next(
-        call
-        for call in calls
-        if any(
-            "Using the tool evidence above" in str(message.get("content") or "")
-            for message in call["messages"]
-        )
-    )
-    assert artifact_call["max_tokens"] == 16384
+    assert result["query"] == generated_query
+    assert "artifact" not in result
+    assert "critics" not in result
+    assert "student_model_tool_calls" not in result
+    assert len(result["api_calls"]) == 1
+    assert len(calls) == 1
+    assert "tools" not in calls[0]
+    task_description = calls[0]["messages"][1]["content"]
+    assert task_description.startswith("<teacher_task>")
+    assert "Knowledge Scores" not in task_description
+    assert "Ability Scores" not in task_description
+    assert "Learning Traits" not in task_description
+    task = save_generation_to_dataset(result, tmp_path, "teacher-query")
+    assert task.task_type == request.scenario
+    assert task.user_scenario.persona.startswith("A high-school mathematics teacher")
+    assert task.user_scenario.instructions.task_instructions == generated_query
+    assert task.user_scenario.instructions.student_model is None
+    assert (tmp_path / "tasks/teacher_queries.json").is_file()
 
 
 @pytest.mark.parametrize(

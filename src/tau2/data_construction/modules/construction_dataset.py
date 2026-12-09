@@ -51,6 +51,7 @@ class ConstructionManifest(BaseModel):
 _COLLECTION_BY_KIND = {
     "student_query": "student_queries",
     "student_answer": "student_answers",
+    "teacher_query": "teacher_queries",
     "teacher_artifact": "teacher_artifacts",
 }
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -157,7 +158,7 @@ def _task_instruction(
     task_context: Any | None,
     output: dict[str, Any],
 ) -> str:
-    if kind == "student_query":
+    if kind in {"student_query", "teacher_query"}:
         return str(output["query"])
     if kind == "student_answer":
         task = json.dumps(task_context, ensure_ascii=False, indent=2)
@@ -208,10 +209,15 @@ def _evaluation_criteria(kind: str, output: dict[str, Any]) -> dict[str, Any]:
             "The agent directly evaluates the supplied student work rather than replacing it with an unrelated solution.",
             "The agent identifies important mathematical errors or missing reasoning and gives actionable pedagogical guidance.",
         ]
-    else:
+    elif kind == "student_query":
         assertions = [
             "The agent directly addresses the student's stated question and remains grounded in the supplied task or learning context.",
             "The response provides pedagogically useful guidance appropriate for a student rather than ignoring the request or merely restating it.",
+        ]
+    else:
+        assertions = [
+            "The agent completes the teacher's requested task and respects every explicit constraint in the query.",
+            "When the task depends on student or class state, the agent retrieves the necessary evidence through environment tools rather than assuming a profile that was not supplied.",
         ]
     return {"nl_assertions": assertions, "reward_basis": ["NL_ASSERTION"]}
 
@@ -242,7 +248,9 @@ def generation_to_stage2_task(
     kind, scenario, output = _kind_and_output(result)
     task_context = _task_context(result, request)
     student_model = (
-        None if kind == "teacher_artifact" else _student_model(result, request)
+        _student_model(result, request)
+        if kind in {"student_query", "student_answer"}
+        else None
     )
     instructions: dict[str, Any] = {
         "domain": "edu_agent",
@@ -270,7 +278,7 @@ def generation_to_stage2_task(
             "user_scenario": {
                 "persona": (
                     "A student seeking mathematics help."
-                    if kind != "teacher_artifact"
+                    if kind in {"student_query", "student_answer"}
                     else "A high-school mathematics teacher using an education agent."
                 ),
                 "instructions": instructions,
@@ -312,9 +320,10 @@ def _validate_record_id(record_id: str) -> None:
 def _kind_and_output(result: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
     request = result.get("request") or result.get("randomized_request") or {}
     if "query" in result:
+        scenario = request.get("scenario", "student_task_query")
         return (
-            "student_query",
-            request.get("scenario", "student_task_query"),
+            "teacher_query" if scenario.startswith("teacher_") else "student_query",
+            scenario,
             {"query": result["query"]},
         )
     if "answer" in result:
