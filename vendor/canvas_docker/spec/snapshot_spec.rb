@@ -4,6 +4,14 @@ require File.join(ENV.fetch("APP_HOME"), "spec/spec_helper")
 require_relative "../snapshot"
 
 describe TeachAgentBench::Snapshot do
+  let(:teacher) { User.create!(name: "Teacher", workflow_state: "registered") }
+
+  it "finds the login created on Site Admin by db:configure_admin" do
+    Account.site_admin.pseudonyms.create!(user: teacher, unique_id: ENV.fetch("CANVAS_LMS_ADMIN_EMAIL"))
+
+    expect(described_class.admin_user(Account.default)).to eq(teacher)
+  end
+
   let(:source) do
     {
       "students" => {"s1" => {"name" => "Synthetic Student"}},
@@ -16,7 +24,7 @@ describe TeachAgentBench::Snapshot do
 
   it "reuses namespaced records and exports persisted grades" do
     account = Account.default
-    importer = described_class.new(account: account, source: source, prefix: "snapshot_spec")
+    importer = described_class.new(account:, source:, teacher:, prefix: "snapshot_spec")
     first = importer.seed
     second = importer.seed
     expect(second.slice("courses", "students", "assignments", "quizzes")).to eq(first.slice("courses", "students", "assignments", "quizzes"))
@@ -31,7 +39,7 @@ describe TeachAgentBench::Snapshot do
   it "keeps unrelated Canvas courses out of exports" do
     account = Account.default
     account.courses.create!(name: "Unrelated", sis_source_id: "unrelated")
-    importer = described_class.new(account: account, source: source, prefix: "snapshot_scope")
+    importer = described_class.new(account:, source:, teacher:, prefix: "snapshot_scope")
     importer.seed
     expect(importer.export.fetch("courses").keys).to eq(["c1"])
   end
