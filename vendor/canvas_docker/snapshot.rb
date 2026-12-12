@@ -67,11 +67,19 @@ module TeachAgentBench
       }
     end
 
+    # db:configure_admin creates new logins on Site Admin, even though
+    # courses and the admin's teaching enrollment belong to the root account.
+    def self.admin_user(account)
+      email = ENV.fetch("CANVAS_LMS_ADMIN_EMAIL")
+      login = Account.site_admin.pseudonyms.active.by_unique_id(email).first ||
+              account.pseudonyms.active.by_unique_id(email).first
+      login&.user || raise("Canvas admin user is missing; run canvas-init first")
+    end
+
     def self.run_from_env
       source = JSON.parse(File.read(ENV.fetch("TEACHAGENT_SNAPSHOT")))
       account = Account.find(ENV.fetch("TEACHAGENT_ACCOUNT_ID", "1"))
-      teacher = account.pseudonyms.find_by(unique_id: ENV.fetch("CANVAS_LMS_ADMIN_EMAIL"))&.user
-      raise "Canvas admin user is missing; run canvas-init first" unless teacher
+      teacher = admin_user(account)
 
       instance = new(account: account, source: source, prefix: ENV.fetch("TEACHAGENT_SIS_PREFIX", "teachagentbench"), teacher: teacher)
       action = ENV.fetch("TEACHAGENT_ACTION", "seed")

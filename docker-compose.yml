@@ -2,13 +2,14 @@ name: teachagentbench
 
 x-canvas: &canvas
   build:
-    context: ./vendor/canvas-lms
-  image: teachagentbench-canvas:local
+    context: ./vendor/canvas_docker
+  image: teachagentbench-canvas-backend:local
   working_dir: /workspace/vendor/canvas-lms
   entrypoint: ["/bin/bash", "/teachagent/canvas_docker/canvas-entrypoint.sh"]
   environment: &canvas-environment
     APP_HOME: /workspace/vendor/canvas-lms
     RAILS_ENV: development
+    ADDITIONAL_ALLOWED_HOSTS: canvas
     POSTGRES_PASSWORD: ${CANVAS_POSTGRES_PASSWORD:-teachagentbench-local}
     ENCRYPTION_KEY: ${CANVAS_ENCRYPTION_KEY:-teachagentbench-local-development-key-change-before-sharing}
     CANVAS_PUBLIC_HOST: ${CANVAS_PUBLIC_HOST:-localhost:10001}
@@ -21,15 +22,15 @@ x-canvas: &canvas
     - ./.git:/workspace/.git:ro
     - ./vendor/canvas_docker:/teachagent/canvas_docker:ro
     - ./data/tau2/domains/edu_agent:/teachagent/dataset:ro
-    - ./data/simulations:/teachagent/output
+    - ./data/constructions/artifacts/canvas-runtime:/teachagent/output
     - canvas_gems:/home/docker/.gem
     - canvas_bundle:/home/docker/.bundle
-    - canvas_node_modules:/workspace/vendor/canvas-lms/node_modules
-    - canvas_assets:/workspace/vendor/canvas-lms/public/dist
-    - canvas_brandable_css:/workspace/vendor/canvas-lms/app/stylesheets/brandable_css_brands
     - canvas_tmp:/workspace/vendor/canvas-lms/tmp
     - canvas_log:/workspace/vendor/canvas-lms/log
-    - canvas_yarn:/home/docker/.cache/yarn
+  # BrandConfig writes small theme files during migrations and account creation.
+  # Keep those writes off the source bind mount without skipping migrations.
+  tmpfs:
+    - /workspace/vendor/canvas-lms/public/dist:mode=1777
   depends_on:
     postgres:
       condition: service_healthy
@@ -50,7 +51,7 @@ services:
       TAU2_DATA_DIR: /workspace/data
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       TEACHAGENT_DATASET_PATH: /workspace/data/tau2/domains/edu_agent
-      TEACHAGENT_CANVAS_ID_MAP_PATH: /workspace/data/simulations/canvas_id_map.json
+      TEACHAGENT_CANVAS_ID_MAP_PATH: /workspace/data/constructions/artifacts/canvas-runtime/canvas_id_map.json
       EDU_CANVAS_MODE: ${EDU_CANVAS_MODE:-mock}
       EDU_CANVAS_URL: http://canvas:3000
     command: ["python", "scripts/run_benchmark.py", "--help"]
@@ -65,7 +66,8 @@ services:
     ports:
       - "127.0.0.1:${CANVAS_PORT:-10001}:3000"
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/login"]
+      # Canvas's /health_check also checks compiled CSS and JavaScript.
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/api/lti/security/jwks"]
       interval: 20s
       timeout: 10s
       retries: 12
@@ -122,9 +124,5 @@ volumes:
   canvas_redis:
   canvas_gems:
   canvas_bundle:
-  canvas_node_modules:
-  canvas_assets:
-  canvas_brandable_css:
   canvas_tmp:
   canvas_log:
-  canvas_yarn:
