@@ -41,7 +41,9 @@ def test_canvas_services_share_backend_build_and_storage():
     }
     for name in ("canvas-init", "canvas", "canvas-jobs"):
         service = compose["services"][name]
-        assert service["build"]["context"] == "./vendor/canvas_docker"
+        assert service["build"] == {"context": "./vendor/canvas-lms"}
+        assert service["image"] == "teachagentbench-canvas:local"
+        assert service["working_dir"] == "/usr/src/app"
         assert "canvas_gems:/home/docker/.gem" in service["volumes"]
         assert "canvas_bundle:/home/docker/.bundle" in service["volumes"]
         dist = service["working_dir"] + "/public/dist"

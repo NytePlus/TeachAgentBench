@@ -2,12 +2,13 @@ name: teachagentbench
 
 x-canvas: &canvas
   build:
-    context: ./vendor/canvas_docker
-  image: teachagentbench-canvas-backend:local
-  working_dir: /workspace/vendor/canvas-lms
+    context: ./vendor/canvas-lms
+  image: teachagentbench-canvas:local
+  # Use the writable log and tmp directories prepared by the official image.
+  working_dir: /usr/src/app
   entrypoint: ["/bin/bash", "/teachagent/canvas_docker/canvas-entrypoint.sh"]
   environment: &canvas-environment
-    APP_HOME: /workspace/vendor/canvas-lms
+    APP_HOME: /usr/src/app
     RAILS_ENV: development
     ADDITIONAL_ALLOWED_HOSTS: canvas
     POSTGRES_PASSWORD: ${CANVAS_POSTGRES_PASSWORD:-teachagentbench-local}
@@ -18,19 +19,20 @@ x-canvas: &canvas
     CANVAS_LMS_ACCOUNT_NAME: TeachAgentBench
     CANVAS_LMS_STATS_COLLECTION: opt_out
   volumes:
-    - ./vendor/canvas-lms:/workspace/vendor/canvas-lms
-    - ./.git:/workspace/.git:ro
+    - ./vendor/canvas-lms:/usr/src/app
+    # The submodule gitfile points two levels up to the parent repository.
+    - ./.git:/usr/.git:ro
     - ./vendor/canvas_docker:/teachagent/canvas_docker:ro
     - ./data/tau2/domains/edu_agent:/teachagent/dataset:ro
     - ./data/constructions/artifacts/canvas-runtime:/teachagent/output
     - canvas_gems:/home/docker/.gem
     - canvas_bundle:/home/docker/.bundle
-    - canvas_tmp:/workspace/vendor/canvas-lms/tmp
-    - canvas_log:/workspace/vendor/canvas-lms/log
+    - canvas_tmp:/usr/src/app/tmp
+    - canvas_log:/usr/src/app/log
   # BrandConfig writes small theme files during migrations and account creation.
   # Keep those writes off the source bind mount without skipping migrations.
   tmpfs:
-    - /workspace/vendor/canvas-lms/public/dist:mode=1777
+    - /usr/src/app/public/dist:mode=1777
   depends_on:
     postgres:
       condition: service_healthy

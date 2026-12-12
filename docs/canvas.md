@@ -23,7 +23,8 @@ docker compose --profile canvas up -d --wait canvas canvas-jobs
 `lib/tasks/db_load_data.rake` runs `db:migrate` inside `db:initial_setup` before
 creating the accounts, administrator and notifications. Repeating initial setup
 can change the admin password and account settings. For an already initialized
-database at the same pin, just build the new image and recreate the services.
+database at the same pin, follow the upgrade steps below to refresh Bundler
+paths without rerunning database setup.
 The runner defaults to mock LMS mode and does not need the Canvas services.
 
 Local development credentials default to
@@ -38,13 +39,14 @@ custom `config/domain.yml`, it takes precedence over the supplied template.
 ## Retire old frontend volumes
 
 For an initialized stack, run these commands from the updated checkout that
-owns the stack. Compose recreates the web and job containers with the backend
-image, releasing the old volume references. Verify the services are healthy
+owns the stack. Reuse the existing `teachagentbench-canvas:local` image.
+Compose recreates the web and job containers with the new mounts, releasing
+the old volume references. Verify the services are healthy
 and inspect the four names before running the optional removal.
 Use the actual project prefix if you overrode `COMPOSE_PROJECT_NAME` or `-p`.
 
 ```bash
-docker compose --profile setup build canvas-init
+docker compose --profile setup run --rm canvas-init ./script/install_assets.sh -c bundle
 docker compose --profile canvas up -d --wait canvas canvas-jobs
 docker volume ls --filter label=com.docker.compose.project=teachagentbench
 docker volume rm teachagentbench_canvas_yarn teachagentbench_canvas_node_modules \
@@ -123,9 +125,11 @@ docker compose run --rm runner python scripts/run_benchmark.py --help
 docker compose --profile canvas logs --tail=100 canvas canvas-jobs
 ```
 
-`vendor/canvas_docker/Dockerfile` uses the same Ruby base as the pinned Canvas
-Dockerfile and omits Node, npm, Yarn and Webpack. Canvas source is bind-mounted
-at `/workspace/vendor/canvas-lms`. Only PostgreSQL, Redis, gems, Bundler settings,
+Compose builds the unmodified `vendor/canvas-lms/Dockerfile`. The image includes
+Node, npm and Yarn. Initialization skips Canvas frontend dependencies, Webpack
+and asset compilation. The source mount uses the image's `/usr/src/app` path
+so new log and tmp volumes inherit writable directory permissions.
+Only PostgreSQL, Redis, gems, Bundler settings,
 Rails tmp and logs use named volumes. Canvas writes theme variables during
 migrations and account creation. A per-container tmpfs at `public/dist` discards
 those files on stop and keeps them out of the checkout. The health probe uses
