@@ -69,7 +69,7 @@ def _contains_keyword(text: str, keyword: Any) -> bool:
     return False
 
 
-def _question_payload(question: dict) -> dict:
+def question_payload(question: dict) -> dict:
     """Translate fixture or REST questions without inventing options or keys."""
     kind = question.get("question_type", "multiple_choice_question")
     answers = question.get("answers") or []
@@ -106,7 +106,10 @@ class CanvasHTTPClient:
         self,
         base_url: str = "http://localhost:10001",
         token: str = "",
+        *,
+        resolve_fixture_ids: bool = True,
     ):
+        self.resolve_fixture_ids = resolve_fixture_ids
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
         self.session.headers.update(
@@ -119,7 +122,7 @@ class CanvasHTTPClient:
     def _api_url(self, path: str) -> str:
         """Resolve fixture identifiers while preserving native Canvas IDs."""
         id_map = {}
-        if CANVAS_ID_MAP_PATH.is_file():
+        if self.resolve_fixture_ids and CANVAS_ID_MAP_PATH.is_file():
             id_map = json.loads(CANVAS_ID_MAP_PATH.read_text(encoding="utf-8"))
         segments = path.split("/")
         collections = {
@@ -163,13 +166,19 @@ class CanvasHTTPClient:
         resp.raise_for_status()
         return resp.json() if resp.content else {}
 
-    def paginate(self, path: str, params: Dict = None, max_pages: int = 10) -> List:
+    def paginate(
+        self, path: str, params: Dict = None, max_pages: int | None = 10
+    ) -> List:
         """Collect all pages from a paginated Canvas endpoint."""
         results = []
         url = self._api_url(path)
         p = dict(params or {})
         p.setdefault("per_page", 100)
-        for _ in range(max_pages):
+        seen = set()
+        while max_pages is None or len(seen) < max_pages:
+            if url in seen:
+                raise ValueError("Canvas pagination loop")
+            seen.add(url)
             resp = self.session.get(url, params=p, timeout=CANVAS_HTTP_TIMEOUT)
             resp.raise_for_status()
             results.extend(resp.json())
@@ -269,7 +278,7 @@ class CanvasHTTPTools(ToolKitBase):
         Get all student submissions for an assignment.
 
         Each submission includes the student's user_id, submission_type,
-        submitted_at, score, and workflow_state (submitted/graded/missing).
+        submitted_at, score, workflow_state and submission_history.
 
         Args:
             course_id:     The Canvas course ID.
@@ -460,7 +469,7 @@ class CanvasHTTPTools(ToolKitBase):
         if time_limit:
             quiz_payload["quiz"]["time_limit"] = time_limit
 
-        payloads = [_question_payload(q) for q in questions]
+        payloads = [question_payload(q) for q in questions]
         for payload in payloads:
             if payload["question_type"] == "multiple_choice_question" and not any(
                 float(answer.get("weight", 0)) == 100 for answer in payload["answers"]
@@ -934,7 +943,7 @@ class CanvasHTTPTools(ToolKitBase):
                 return [
                     {
                         "id": q.question_id,
-                        **_question_payload({**q.model_dump(), "question_name": q.kc}),
+                        **question_payload({**q.model_dump(), "question_name": q.kc}),
                     }
                     for q in record.questions
                 ]

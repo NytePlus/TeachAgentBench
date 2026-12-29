@@ -3,7 +3,6 @@
 require "json"
 require "fileutils"
 require "digest"
-require_relative "snapshot_content"
 
 module TeachAgentBench
   # Imports the synthetic LMS subset with stable, namespaced SIS/migration IDs.
@@ -18,12 +17,11 @@ module TeachAgentBench
       @source = source
       @prefix = prefix
       @teacher = teacher
+      @map = %w[courses students assignments quizzes quiz_questions].to_h { |key| [key, {}] }
     end
 
     def seed
-      @map = %w[courses students assignments quizzes quiz_questions].to_h { |key| [key, {}] }
       ActiveRecord::Base.transaction do
-        @map["questions_needing_keys"] = []
         seed_courses
         seed_students
         seed_enrollments
@@ -54,12 +52,12 @@ module TeachAgentBench
             "enrollments" => course.enrollments.map { |e| e.attributes.slice("id", "user_id", "type", "workflow_state") },
             "assignments" => course.assignments.map do |assignment|
               assignment.attributes.slice("id", "sis_source_id", "title", "points_possible", "workflow_state").merge(
-                "submissions" => assignment.submissions.map { |submission| export_submission(submission) }
+                "submissions" => assignment.submissions.map { |s| s.attributes.slice("user_id", "score", "grade", "submitted_at", "workflow_state") }
               )
             end,
             "quizzes" => course.quizzes.map do |quiz|
               quiz.attributes.slice("id", "title", "migration_id", "workflow_state").merge(
-                "questions" => quiz.quiz_questions.order(:position).map { |item| item.question_data.to_hash }
+                "questions" => quiz.quiz_questions.map(&:question_data)
               )
             end,
             "pages" => course.wiki.wiki_pages.map { |p| p.attributes.slice("id", "title", "body", "workflow_state") },
@@ -148,75 +146,13 @@ module TeachAgentBench
         source_id = row.fetch("assignment_id")
         course = Course.find(@map["courses"].fetch(row.fetch("course_id")))
         assignment = course.assignments.find_or_initialize_by(sis_source_id: sis(source_id))
-        assignment.assign_attributes(
-          title: row.fetch("title"), points_possible: row.fetch("max_score", 100),
-          grading_type: "points", submission_types: "online_text_entry"
-        )
-        assignment.save! if assignment.changed?
+        assignment.assign_attributes(title: row.fetch("title"), points_possible: row.fetch("max_score", 100), grading_type: "points", submission_types: "online_text_entry")
+        assignment.save!
         @map["assignments"][source_id] = assignment.id
-        history = SnapshotContent.attempts(row)
-        next if history.empty? && row["score"].nil?
+        next if row["score"].nil?
 
         user = User.find(@map["students"].fetch(row.fetch("student_id")))
-        import_submission(assignment, user, history, row["score"])
-      end
-    end
-
-    def persisted_attempts(submission)
-      return [] unless submission&.submitted_at
-
-      submission.submission_history.select(&:submitted_at)
-    end
-
-    def submission_fields(submission)
-      fields = submission.attributes.slice("id", "user_id", "attempt", "submission_type", "body",
-                                          "score", "grade", "submitted_at", "workflow_state",
-                                          "grade_matches_current_submission")
-      fields["submitted_at"] = submission.submitted_at&.utc&.iso8601(6)
-      # Canvas retains the previous grade until a correction is graded.
-      fields.merge!("score" => nil, "grade" => nil) if fields["grade_matches_current_submission"] == false
-      fields
-    end
-
-    def export_submission(submission)
-      submission_fields(submission).merge(
-        "submission_history" => persisted_attempts(submission).map { |attempt| submission_fields(attempt) }
-      )
-    end
-
-    def import_submission(assignment, user, history, score)
-      current = assignment.submissions.find_by(user_id: user.id)
-      if history.empty?
-        return if current&.score == score
-        raise "Cannot apply a legacy grade over submitted work" if current&.submitted_at
-
-        assignment.grade_student(user, score: score, grader: @teacher)
-        return
-      end
-
-      existing = persisted_attempts(current)
-      verify_attempts(existing, history)
-      history.drop(existing.size).each do |entry|
-        assignment.submit_homework(user, submission_type: "online_text_entry",
-                                   body: entry[:body], submitted_at: entry[:submitted_at])
-        assignment.grade_student(user, score: entry[:score], grader: @teacher) unless entry[:score].nil?
-      end
-      saved = persisted_attempts(assignment.submissions.find_by!(user_id: user.id))
-      raise "Canvas submission count mismatch" unless saved.size == history.size
-
-      verify_attempts(saved, history)
-    end
-
-    # Only append to an exact prefix. Conflicts roll back the entire seed.
-    def verify_attempts(actual, expected)
-      actual.each_with_index do |attempt, index|
-        entry = expected[index]
-        next if entry && attempt.submission_type == "online_text_entry" &&
-                attempt.submitted_at.to_i == entry[:submitted_at].to_i &&
-                CGI.unescapeHTML(attempt.body.to_s) == CGI.unescapeHTML(entry[:body]) &&
-                submission_fields(attempt)["score"] == entry[:score]
-
-        raise "Canvas submission conflict at attempt #{index + 1}"
+        assignment.grade_student(user, score: row.fetch("score"), grader: @teacher)
       end
     end
 
@@ -226,41 +162,27 @@ module TeachAgentBench
         quiz = course.quizzes.find_or_initialize_by(migration_id: sis(id))
         quiz.title = row.fetch("title")
         quiz.quiz_type = "practice_quiz"
-        quiz.save! if quiz.changed?
-        questions_changed = false
+        quiz.save!
         @map["quizzes"][id] = quiz.id
         @map["quiz_questions"][id] = {}
         row.fetch("questions", []).each_with_index do |question, index|
           question_id = question.fetch("question_id")
           item = quiz.quiz_questions.find_or_initialize_by(migration_id: sis("#{id}:#{question_id}"))
           item.position = index + 1
-          data = SnapshotContent.question_data(question)
-          missing_key = data["question_type"] != "essay_question" &&
-                        data["answers"].none? { |answer| answer["weight"] == 100 }
-          @map["questions_needing_keys"] << [id, question_id] if missing_key
-          item.question_data = data
-          if missing_key && data["question_type"] == "multiple_choice_question"
-            # Canvas's MultipleChoice parser assigns 100 to the first option
-            # when no key exists. Undo that inference before saving.
-            normalized = item.question_data.to_hash.deep_dup
-            normalized["answers"].each { |answer| answer["weight"] = 0 }
-            item["question_data"] = normalized
-          end
-          if item.new_record? || item.changed?
-            item.save!
-            questions_changed = true
-          end
+          item.question_data = {
+            "question_name" => question.fetch("question_name", question_id),
+            "question_type" => "multiple_choice_question",
+            "question_text" => question.fetch("text"),
+            "points_possible" => 1,
+            "answers" => question.fetch("choices").map do |label, text|
+              {"text" => text, "weight" => label == question["correct_choice"] ? 100 : 0}
+            end
+          }
+          item.save!
           @map["quiz_questions"][id][question_id] = item.id
         end
-        next if quiz.available? && !questions_changed
-
-        quiz.reload
-        if quiz.available?
-          quiz.generate_quiz_data
-          quiz.save!
-        else
-          quiz.publish!
-        end
+        quiz.generate_quiz_data
+        quiz.publish! unless quiz.available?
       end
     end
   end
