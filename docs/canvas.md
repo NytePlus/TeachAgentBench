@@ -85,7 +85,66 @@ IDs, including `courses`, `students`, `assignments`, `quizzes`, and nested
 submissions, quizzes, questions, pages and announcements from benchmark courses.
 The dataset submodule is mounted read-only and remains unchanged.
 
-This baseline imports course enrollment, assignment scores and quiz definitions.
+### Questions and submission history
+
+The Rails importer targets Classic practice quizzes. It uses the fixture's
+`question_type` and `points_possible` (one point when missing or null, zero
+preserved). An omitted type means legacy multiple choice. Unknown types abort
+the transaction.
+
+| Fixture type | Canvas treatment |
+| --- | --- |
+| `multiple_choice_question` | Ordered choices, with weight 100 only for the keyed label |
+| `short_answer_question` | One literal `reference_answer` when present, including single fill-ins |
+| `essay_question` | Manual review with no generated choices or embedded solution |
+
+The ID map lists unkeyed choice and short-answer questions as
+`questions_needing_keys` pairs of quiz and question IDs. Review these before
+using scores. The importer clears Canvas's inferred first-choice key. The
+HTTP quiz creation tool rejects unkeyed choices before creating the quiz
+because the REST parser can assign that key automatically. Native short
+answers cannot assess algebraic equivalence or separate multiple blanks
+from an unstructured answer string. Images, worked solutions and analysis
+are not imported as quiz attachments or feedback.
+
+Each `assignment_records` row describes one assignment and student. A single
+`grading_items` list renders numbered prompts and student answers as escaped
+text. The body excludes rubrics and answer keys. A score alone still creates
+a grade without a fabricated text submission. The pinned snapshot may have
+no homework records. To provide multiple attempts, include a
+`submission_history` array on the row (`submissions` is also accepted).
+
+```json
+{
+  "assignment_id": "a1", "course_id": "c1", "student_id": "s1",
+  "title": "Inequalities", "max_score": 10,
+  "submission_history": [
+    {"submitted_at": "2026-01-01T09:00:00Z", "body": "x < 1", "score": 0},
+    {"submitted_at": "2026-01-02T09:00:00Z", "correction": "x > 1", "score": 9}
+  ]
+}
+```
+
+Each attempt uses a timezone-qualified ISO timestamp, plain `body`
+(or `submission_body`), `grading_items` or a `correction`, and an optional
+score. Corrections appear as labeled text in the attempt. A missing final
+score falls back to the row score. Explicit null leaves it ungraded.
+Canvas grades are recorded at import time. Canvas groups versions by whole
+second, so colliding timestamps fail validation. An identical history is
+skipped and an exact prefix can be extended. A different body, timestamp
+or score in existing history causes rollback. Use a fresh SIS prefix to
+test a revised history. Serial imports only.
+
+The importer reads back Canvas submission versions inside the transaction.
+Export includes the current submission and chronological `submission_history`
+with attempt numbers, sanitized HTML, times and grades. An old grade carried
+forward by Canvas is suppressed when `grade_matches_current_submission`
+is false. The HTTP submission tools request `include[]=submission_history`
+and return native Canvas fields. Treat the export as instructor-only material.
+
+### Remaining limitations
+
+
 TeachArena-specific attendance histories, cognitive profiles, quiz attempts,
 messages, slides and analytics are not equivalent to native Canvas records; the
 ID map lists those unsupported snapshot fields. Real Canvas runs therefore are
@@ -186,4 +245,4 @@ docker compose --profile canvas run --rm --no-deps -e RAILS_ENV=test canvas \
 Old TeachAgentBench revisions and branches still pin the former fork commit.
 Deleting that remote does not rewrite their history; use a revision containing
 this migration for fresh clones. This migration does not complete missing real
-Canvas scoring, per-task reset, or imported-exam support described above.
+Canvas scoring, per-task reset, or full exam fidelity described above.

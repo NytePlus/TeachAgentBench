@@ -69,6 +69,36 @@ def _contains_keyword(text: str, keyword: Any) -> bool:
     return False
 
 
+def _question_payload(question: dict) -> dict:
+    """Translate fixture or REST questions without inventing options or keys."""
+    kind = question.get("question_type", "multiple_choice_question")
+    answers = question.get("answers") or []
+    if kind == "essay_question":
+        answers = []
+    elif kind == "short_answer_question":
+        if not answers and question.get("reference_answer"):
+            answers = [{"text": question["reference_answer"], "weight": 100}]
+    elif kind == "multiple_choice_question":
+        if not answers:
+            answers = [
+                {
+                    "text": str(text),
+                    "weight": 100 if label == question.get("correct_choice") else 0,
+                }
+                for label, text in (question.get("choices") or {}).items()
+            ]
+    else:
+        raise ValueError(f"Unsupported Canvas question type: {kind}")
+    points = question.get("points_possible")
+    return {
+        "question_name": question.get("question_name", "Question"),
+        "question_text": question.get("question_text", question.get("text", "")),
+        "question_type": kind,
+        "points_possible": 1 if points is None else points,
+        "answers": answers,
+    }
+
+
 class CanvasHTTPClient:
     """Thin wrapper around the Canvas REST API."""
 
@@ -250,7 +280,7 @@ class CanvasHTTPTools(ToolKitBase):
         """
         return self.client.paginate(
             f"/courses/{course_id}/assignments/{assignment_id}/submissions",
-            {"include[]": ["user", "submission_comments"]},
+            {"include[]": ["user", "submission_comments", "submission_history"]},
         )
 
     @is_tool(ToolType.READ)
@@ -269,7 +299,8 @@ class CanvasHTTPTools(ToolKitBase):
             Submission object with score, submitted_at, body, attachments.
         """
         return self.client.get(
-            f"/courses/{course_id}/assignments/{assignment_id}/submissions/{user_id}"
+            f"/courses/{course_id}/assignments/{assignment_id}/submissions/{user_id}",
+            {"include[]": ["submission_history"]},
         )
 
     # ── READ: Quizzes ─────────────────────────────────────────────────────────
@@ -396,13 +427,15 @@ class CanvasHTTPTools(ToolKitBase):
         time_limit: Optional[int] = None,
     ) -> Dict:
         """
-        Create a new quiz in Canvas with multiple-choice questions.
+        Create a Canvas quiz with choice, short-answer or essay questions.
 
         Each question dict must have:
           - question_name  (str)   — short label
           - question_text  (str)   — full question stem
           - points_possible (float)
-          - answers        (list)  — each answer: {'text': str, 'weight': int}
+          - question_type (str) — multiple_choice_question (default),
+            short_answer_question or essay_question
+          - answers        (list)  — empty for essays, otherwise each answer: {'text': str, 'weight': int}
                                      weight=100 for correct, weight=0 for incorrect
 
         Args:
@@ -427,36 +460,19 @@ class CanvasHTTPTools(ToolKitBase):
         if time_limit:
             quiz_payload["quiz"]["time_limit"] = time_limit
 
+        payloads = [_question_payload(q) for q in questions]
+        for payload in payloads:
+            if payload["question_type"] == "multiple_choice_question" and not any(
+                float(answer.get("weight", 0)) == 100 for answer in payload["answers"]
+            ):
+                raise ValueError("Canvas requires a keyed multiple-choice answer")
+
         quiz = self.client.post(f"/courses/{course_id}/quizzes", quiz_payload)
         quiz_id = quiz["id"]
-
-        for q in questions:
-            answers = q.get("answers")
-            if not answers and isinstance(q.get("choices"), dict):
-                correct_choice = str(q.get("correct_choice", "A"))
-                answers = [
-                    {
-                        "text": str(text),
-                        "weight": 100 if str(letter) == correct_choice else 0,
-                    }
-                    for letter, text in q.get("choices", {}).items()
-                ]
-            if not answers:
-                answers = [
-                    {"text": "Correct answer", "weight": 100},
-                    {"text": "Distractor", "weight": 0},
-                ]
-            q_payload = {
-                "question": {
-                    "question_name": q.get("question_name", "Question"),
-                    "question_text": q.get("question_text", q.get("text", "")),
-                    "question_type": "multiple_choice_question",
-                    "points_possible": q.get("points_possible", 1),
-                    "answers": answers,
-                }
-            }
+        for payload in payloads:
             self.client.post(
-                f"/courses/{course_id}/quizzes/{quiz_id}/questions", q_payload
+                f"/courses/{course_id}/quizzes/{quiz_id}/questions",
+                {"question": payload},
             )
 
         # Mirror in local sidecar so assert_quiz_created can check without HTTP
@@ -468,16 +484,12 @@ class CanvasHTTPTools(ToolKitBase):
 
             parsed_qs = []
             for i, q in enumerate(questions):
-                answers = q.get("answers", [])
-                if not answers and isinstance(q.get("choices"), dict):
-                    correct = str(q.get("correct_choice", "A"))
-                    answers = [
-                        {
-                            "text": str(text),
-                            "weight": 100 if str(letter) == correct else 0,
-                        }
-                        for letter, text in q.get("choices", {}).items()
-                    ]
+                payload = payloads[i]
+                answers = (
+                    payload["answers"]
+                    if payload["question_type"] == "multiple_choice_question"
+                    else []
+                )
                 kc_targets = (
                     q.get("kc_targets") or q.get("kcs") or q.get("focus_kcs") or []
                 )
@@ -492,7 +504,7 @@ class CanvasHTTPTools(ToolKitBase):
                     if j < len(letters)
                 }
                 # Find correct choice letter
-                correct_choice = "A"
+                correct_choice = None
                 for j, a in enumerate(answers):
                     if a.get("weight", 0) == 100 and j < len(letters):
                         correct_choice = letters[j]
@@ -511,6 +523,8 @@ class CanvasHTTPTools(ToolKitBase):
                             ]
                             if part
                         ),
+                        question_type=payload["question_type"],
+                        points_possible=payload["points_possible"],
                         choices=choices,
                         correct_choice=correct_choice,
                     )
@@ -920,18 +934,7 @@ class CanvasHTTPTools(ToolKitBase):
                 return [
                     {
                         "id": q.question_id,
-                        "question_name": q.kc,
-                        "question_text": q.text,
-                        "question_type": "multiple_choice_question",
-                        "points_possible": 1,
-                        "answers": [
-                            {
-                                "id": letter,
-                                "text": text,
-                                "weight": 100 if letter == q.correct_choice else 0,
-                            }
-                            for letter, text in q.choices.items()
-                        ],
+                        **_question_payload({**q.model_dump(), "question_name": q.kc}),
                     }
                     for q in record.questions
                 ]
